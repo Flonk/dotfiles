@@ -19,16 +19,27 @@ FloatingWindow {
     property alias tab: kept.tab
     property bool keptReady: false
 
+    Connections {
+        target: TwitchMode
+        function onTabChanged() {
+            if (win.keptReady)
+                kept.twitchTab = TwitchMode.tab;
+        }
+    }
+
     PersistentProperties {
         id: kept
         reloadableId: "t3-desktop-dev"
-        onLoaded: { win.keptReady = true; deskView.tryRestore(); }
+        onLoaded: { win.keptReady = true; deskView.tryRestore(); TwitchMode.tab = kept.twitchTab; }
         property int tab: Math.max(0, win.tabNames.indexOf(Quickshell.env("T3_DESKTOP_TAB") || "desktop"))
         property int resIndex: 0
         property bool fit: true
         property bool logOpen: true
         property bool logAll: false
         property bool mockWindows: false
+        property bool twitch: false
+        property bool twitchCamera: false
+        property string twitchTab: "chat"
         property string dock: "left"
         property real deskZoom: 0
         property bool deskFit: true
@@ -44,6 +55,8 @@ FloatingWindow {
     property alias logOpen: kept.logOpen
     property alias logAll: kept.logAll
     property alias mockWindows: kept.mockWindows
+    property alias twitch: kept.twitch
+    property alias twitchCamera: kept.twitchCamera
     property alias dock: kept.dock
     property string lastWheel: ""
     readonly property int sidebarWidth: 330
@@ -182,6 +195,9 @@ FloatingWindow {
         function mock(on: bool): void {
             win.mockWindows = on;
         }
+        function twitch(on: bool): void {
+            win.twitch = on;
+        }
         function dock(mode: string): void {
             win.dock = mode;
         }
@@ -192,7 +208,7 @@ FloatingWindow {
                 deskView.zoomTo(z, deskView.width / 2, deskView.height / 2);
         }
         function state(): string {
-            return JSON.stringify({ tab: win.tabNames[win.tab], tabName: win.tabName, desktopReady: desktopLoader.status === Loader.Ready, dock: win.dock, logOpen: win.logOpen, lastWheel: win.lastWheel, desk: { zoom: +deskView.zoom.toFixed(3), fit: deskView.fitMode, x: Math.round(deskView.contentX), y: Math.round(deskView.contentY), view: [deskView.width, deskView.height] }, geo: [sidebar, sideScroll, logBox, stage].map(i => [Math.round(i.x), Math.round(i.y), Math.round(i.width), Math.round(i.height)]), grubReady: grub.ready, greeterRunning: term.running, cols: term.cols, rows: term.rows });
+            return JSON.stringify({ tab: win.tabNames[win.tab], tabName: win.tabName, desktopReady: desktopLoader.status === Loader.Ready, twitch: !!win.twitch, dock: win.dock, logOpen: win.logOpen, lastWheel: win.lastWheel, desk: { zoom: +deskView.zoom.toFixed(3), fit: deskView.fitMode, x: Math.round(deskView.contentX), y: Math.round(deskView.contentY), view: [deskView.width, deskView.height] }, geo: [sidebar, sideScroll, logBox, stage].map(i => [Math.round(i.x), Math.round(i.y), Math.round(i.width), Math.round(i.height)]), grubReady: grub.ready, greeterRunning: term.running, cols: term.cols, rows: term.rows });
         }
     }
 
@@ -461,6 +477,31 @@ FloatingWindow {
                         label: "mock windows"
                         active: win.mockWindows
                         onClicked: win.mockWindows = !win.mockWindows
+                    }
+                    DevButton {
+                        label: "twitch bar"
+                        active: win.twitch
+                        onClicked: win.twitch = !win.twitch
+                    }
+                    DevButton {
+                        visible: win.twitch
+                        label: "webcam"
+                        active: win.twitchCamera
+                        onClicked: win.twitchCamera = !win.twitchCamera
+                    }
+                    Flow {
+                        visible: win.twitch
+                        width: side.width
+                        spacing: 4
+                        Repeater {
+                            model: ["chat", "term", "mixer"]
+                            DevButton {
+                                required property string modelData
+                                label: modelData
+                                active: TwitchMode.tab === modelData
+                                onClicked: TwitchMode.tab = modelData
+                            }
+                        }
                     }
                     Hint { text: "Ctrl+scroll or pinch to zoom; scroll, shift+scroll or drag to pan; double-click to fit.  zoom " + Math.round(deskView.zoom * 100) + "%" }
                     Flow {
@@ -765,17 +806,27 @@ FloatingWindow {
                     id: desktopLoader
                     anchors.fill: parent
                     sourceComponent: Item {
+                        id: desk
                         readonly property vector2d screenSize: Qt.vector2d(win.frameW, win.frameH)
-                        readonly property rect content: Qt.rect(T3.border, T3.band, win.frameW - 2 * T3.border, win.frameH - T3.band - T3.border)
+                        readonly property bool stage: win.twitch
+                        readonly property int band: stage ? T3.border : T3.band
+                        readonly property int inset: stage ? T3.stageWidth : T3.border
+                        readonly property vector4d none: Qt.vector4d(0, 0, 0, 0)
+                        readonly property rect content: Qt.rect(inset, band, win.frameW - inset - T3.border, win.frameH - band - T3.border)
                         readonly property int bleed: T3.windowBorder
 
                         ChromeSurface {
                             anchors.fill: parent
                             screenSize: parent.screenSize
-                            cutout: deskHeader.cutout
-                            cutout2: deskHeader.cutout2
-                            cutout3: deskHeader.cutout3
-                            cutout4: deskHeader.cutout4
+                            bandHeight: desk.band
+                            leftBand: desk.inset
+                            pane1: desk.stage ? T3.stageCam : desk.none
+                            pane2: desk.stage ? T3.stageSlot(win.frameH) : desk.none
+                            pane3: desk.stage ? T3.stageMeterHole(win.frameH) : desk.none
+                            cutout: desk.stage ? desk.none : deskHeader.cutout
+                            cutout2: desk.stage ? desk.none : deskHeader.cutout2
+                            cutout3: desk.stage ? desk.none : deskHeader.cutout3
+                            cutout4: desk.stage ? desk.none : deskHeader.cutout4
                         }
 
                         BusEventGallery {
@@ -802,19 +853,34 @@ FloatingWindow {
                         ChromeSurface {
                             anchors.fill: parent
                             screenSize: parent.screenSize
-                            cutout: deskHeader.cutout
-                            cutout2: deskHeader.cutout2
-                            cutout3: deskHeader.cutout3
-                            cutout4: deskHeader.cutout4
+                            bandHeight: desk.band
+                            leftBand: desk.inset
+                            pane1: desk.stage ? T3.stageCam : desk.none
+                            pane2: desk.stage ? T3.stageSlot(win.frameH) : desk.none
+                            pane3: desk.stage ? T3.stageMeterHole(win.frameH) : desk.none
+                            cutout: desk.stage ? desk.none : deskHeader.cutout
+                            cutout2: desk.stage ? desk.none : deskHeader.cutout2
+                            cutout3: desk.stage ? desk.none : deskHeader.cutout3
+                            cutout4: desk.stage ? desk.none : deskHeader.cutout4
                             overlayMode: 1
                         }
 
                         ChromeHeader {
                             id: deskHeader
+                            visible: !desk.stage
                             anchors { left: parent.left; right: parent.right; top: parent.top }
                             height: T3.band
                             screenSize: parent.screenSize
                             monitor: Hyprland.focusedMonitor
+                        }
+
+                        StageBarContent {
+                            visible: desk.stage
+                            width: T3.stageWidth + T3.radius + 1
+                            height: win.frameH
+                            screenSize: desk.screenSize
+                            cameraOn: win.twitchCamera
+                            mockSlot: true
                         }
                     }
                 }

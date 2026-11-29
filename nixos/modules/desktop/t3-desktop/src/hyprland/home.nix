@@ -217,6 +217,7 @@ in
           { match.float = false;                        no_shadow = true; }
           { match.class = "org.pulseaudio.pavucontrol"; size = "900 600"; }
           { match.class = "org.pulseaudio.pavucontrol"; float = true; }
+          { match.class = "^t3-stage-(chat|term)$"; float = true; workspace = "special:t3stage silent"; border_size = 0; rounding = 0; no_shadow = true; no_anim = true; no_initial_focus = true; }
         ];
       };
 

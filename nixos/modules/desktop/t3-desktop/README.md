@@ -48,4 +48,4 @@ Shader, greeter and GRUB sources are watched and rebuilt automatically; build ou
 
 Keys: `Ctrl+1..5` tabs, `Ctrl+R` reload tab, `Ctrl+Shift+R` reload all, `Ctrl+F` fit/1:1, `Ctrl+L` log, `Ctrl+D` dock left/bottom. Desktop tab: `Ctrl`+scroll or pinch to zoom, scroll, `Shift`+scroll or left/middle drag to pan, double-click or `Ctrl+0` to fit, `Ctrl+=`/`Ctrl+-` to step.
 
-IPC: `quickshell ipc --path src/quickshell/shell/dev.qml call dev state` (also `tab <name>`, `dock left|bottom`, `zoom <z>` with 0 = fit, `reload`).
+IPC: `quickshell ipc --path src/quickshell/shell/dev.qml call dev state` (also `tab <name>`, `dock left|bottom`, `zoom <z>` with 0 = fit, `twitch true|false`, `reload`).

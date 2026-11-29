@@ -28,7 +28,7 @@ Item {
     readonly property real markSize: T3.markSize * markScale
 
     readonly property var workspaces: (Hyprland.workspaces?.values ?? [])
-        .filter(w => w?.monitor && root.monitor && w.monitor.name === root.monitor.name)
+        .filter(w => w?.monitor && root.monitor && w.monitor.name === root.monitor.name && !w.name.startsWith("special"))
         .sort((a, b) => {
             const x = parseInt(a.name), y = parseInt(b.name);
             return isNaN(x) || isNaN(y) ? a.name.localeCompare(b.name) : x - y;
@@ -326,32 +326,8 @@ Item {
         }
     }
 
-    Process {
-        id: recordFeed
-        running: true
-        command: ["mosquitto_sub", "-h", "127.0.0.1", "-t", "screen/record/state"]
-        stdout: SplitParser {
-            onRead: data => {
-                const d = data.trim();
-                root.recording = d.startsWith("{");
-                let s = null;
-                try {
-                    s = root.recording ? JSON.parse(d) : null;
-                } catch (e) {}
-                root.streaming = s !== null && s.stream === true;
-            }
-        }
-        onExited: recordRetry.start()
-    }
-
-    Timer {
-        id: recordRetry
-        interval: 5000
-        onTriggered: recordFeed.running = true
-    }
-
-    property bool recording: false
-    property bool streaming: false
+    readonly property bool recording: TwitchMode.recording
+    readonly property bool streaming: TwitchMode.streaming
     readonly property bool twitch: streaming || TwitchMode.preview
 
     Row {

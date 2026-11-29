@@ -28,6 +28,20 @@ QtObject {
     readonly property int windowBorder: 4
     readonly property int markSize: 26
 
+    readonly property int stageWidth: 406
+    readonly property int stageTabs: 34
+    readonly property int stageFoot: band + border
+    readonly property int stageMeters: border + 63
+    readonly property int stageMark: 38
+    readonly property vector4d stageCam: Qt.vector4d(border, border, stageWidth - 2 * border, stageWidth - 2 * border)
+    function stageSlot(screenHeight) {
+        const top = stageCam.y + stageCam.w + stageTabs;
+        return Qt.vector4d(border, top, stageWidth - 2 * border, screenHeight - stageFoot - top);
+    }
+    function stageMeterHole(screenHeight) {
+        return Qt.vector4d(border, screenHeight - band, stageMeters - border, band - border);
+    }
+
     readonly property color accent2: _palette.accent2
     readonly property color ground: Theme.ground
     readonly property color ink: "#000000"

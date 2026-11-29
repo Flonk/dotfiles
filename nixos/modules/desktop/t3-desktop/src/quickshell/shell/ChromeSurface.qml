@@ -15,6 +15,10 @@ ShaderEffect {
 
     readonly property vector2d itemSize: Qt.vector2d(width, height)
     property real bandHeight: T3.band
+    property real leftBand: T3.border
+    property vector4d pane1: Qt.vector4d(0, 0, 0, 0)
+    property vector4d pane2: Qt.vector4d(0, 0, 0, 0)
+    property vector4d pane3: Qt.vector4d(0, 0, 0, 0)
     readonly property real border: T3.border
     readonly property real radius: T3.radius
     property real outerRadius: T3.outerRadius

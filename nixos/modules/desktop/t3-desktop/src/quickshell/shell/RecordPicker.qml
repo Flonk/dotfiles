@@ -194,7 +194,7 @@ Scope {
         livePending = out.live;
         if (out.live)
             pending.restart();
-        phase = c ? "rec" : "hand";
+        phase = c && !(out.live && TwitchMode.mode !== "normal") ? "rec" : "hand";
         handoff.payload = out;
         handoff.restart();
     }
@@ -205,6 +205,18 @@ Scope {
         target: TwitchMode
         property: "preview"
         value: root.previewing
+    }
+
+    Binding {
+        target: TwitchMode
+        property: "pickerCam"
+        value: camera.active
+    }
+
+    Binding {
+        target: TwitchMode
+        property: "previewOutput"
+        value: root.target || root.hover
     }
 
     Timer {

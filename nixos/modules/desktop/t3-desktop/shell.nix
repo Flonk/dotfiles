@@ -21,4 +21,6 @@ pkgs.mkShell {
   ];
 
   T3_DESKTOP_DEJAVU = "${pkgs.dejavu_fonts}/share/fonts/truetype";
+  QML_IMPORT_PATH = "${pkgs.qt6.qtmultimedia}/lib/qt-6/qml";
+  QT_PLUGIN_PATH = "${pkgs.qt6.qtmultimedia}/lib/qt-6/plugins";
 }

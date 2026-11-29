@@ -76,6 +76,12 @@
       ];
     };
 
+    extraConfig.pipewire."20-min-quantum" = {
+      "context.properties" = {
+        "default.clock.min-quantum" = 1024;
+      };
+    };
+
     #media-session.enable = true;
 
     wireplumber = {

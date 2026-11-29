@@ -22,6 +22,10 @@ layout(std140, binding = 0) uniform buf {
     vec4 cutout2;
     vec4 cutout3;
     vec4 cutout4;
+    float leftBand;
+    vec4 pane1;
+    vec4 pane2;
+    vec4 pane3;
 };
 
 layout(binding = 1) uniform sampler2D noiseTex;
@@ -87,6 +91,8 @@ vec4 straight(vec4 c) {
 float mastheadDots(vec2 p) {
     float depth = p.y - bandHeight;
     float fade = 1.0 - clamp(depth / (144.0 * 0.7), 0.0, 1.0);
+    if (pane3.z > 0.0 && all(greaterThanEqual(p, pane3.xy)) && all(lessThanEqual(p, pane3.xy + pane3.zw)))
+        fade = 1.0;
     if (fade <= 0.0)
         return 0.0;
     const float s = 0.29237170472273677;
@@ -129,7 +135,7 @@ const float SPOT_FLOOR = 0.15;
 const float AMP_DEPTH = 8.4;
 
 vec2 spotPos() {
-    return vec2(screenSize.x * 0.5, screenSize.y + SPOT_BELOW);
+    return vec2((leftBand + screenSize.x - border) * 0.5, screenSize.y + SPOT_BELOW);
 }
 
 float spot(vec2 p) {
@@ -140,7 +146,7 @@ float spot(vec2 p) {
 }
 
 vec2 ampCenter() {
-    return vec2(screenSize.x * 0.5, (bandHeight + screenSize.y - border) * 0.5);
+    return vec2((leftBand + screenSize.x - border) * 0.5, (bandHeight + screenSize.y - border) * 0.5);
 }
 
 const vec2 LOGO_TEX = vec2(2048.0, 1024.0);
@@ -173,6 +179,14 @@ vec3 sunkenAmp(vec2 p, vec3 c) {
     float ring = clamp(0.5 - d, 0.0, 1.0) - clamp(-0.5 - d, 0.0, 1.0);
     floor_ = mix(floor_, lift(floor_), 0.25 * ring / max(inside, 1e-4));
     return mix(c, floor_, inside);
+}
+
+float pane(float d, vec2 p, vec4 r, float rr) {
+    if (r.z <= 0.0)
+        return d;
+    vec2 h = r.zw * 0.5;
+    vec2 q = abs(p - r.xy - h) - (h - rr);
+    return min(d, length(max(q, 0.0)) + min(max(q.x, q.y), 0.0) - rr);
 }
 
 float roundUnion(float a, float b, float r) {
@@ -210,7 +224,7 @@ vec3 holeGround(vec2 p, float content) {
 
 void main() {
     vec2 p = origin + qt_TexCoord0 * itemSize;
-    vec2 lo = vec2(border, bandHeight);
+    vec2 lo = vec2(leftBand, bandHeight);
     vec2 hi = screenSize - vec2(border);
     vec2 extent = (hi - lo) * 0.5;
     vec2 q = abs(p - (lo + extent)) - (extent - radius);
@@ -225,14 +239,22 @@ void main() {
         vec2 sq = abs(p - vec2(cutout3.x + cutout3.z * 0.5, (cutout3.y + cutout3.w) * 0.5)) - vec2(cutout3.z * 0.5, (cutout3.y + cutout3.w) * 0.5 + radius + 8.0);
         d = min(d, length(max(sq, 0.0)) + min(max(sq.x, sq.y), 0.0));
     }
+    d = pane(d, p, pane1, radius);
+    d = pane(d, p, pane2, radius);
+    d = pane(d, p, pane3, radius);
     float inner = clamp(0.5 - d, 0.0, 1.0);
+
+    vec2 screenHalf = screenSize * 0.5;
+    vec2 so = abs(p - screenHalf) - (screenHalf - outerRadius);
+    float outer = length(max(so, 0.0)) + min(max(so.x, so.y), 0.0) - outerRadius;
+    float within = clamp(0.5 - outer, 0.0, 1.0);
 
     if (inner >= 1.0) {
         if (overlayMode > 0.5) {
-            fragColor = vec4(0.0);
+            fragColor = vec4(0.0, 0.0, 0.0, 1.0 - within) * qt_Opacity;
             return;
         }
-        fragColor = vec4(holeGround(p, content), 1.0) * qt_Opacity;
+        fragColor = vec4(holeGround(p, content) * within, 1.0) * qt_Opacity;
         return;
     }
 
@@ -259,10 +281,7 @@ void main() {
         }
     }
 
-    vec2 screenHalf = screenSize * 0.5;
-    vec2 so = abs(p - screenHalf) - (screenHalf - outerRadius);
-    float outer = length(max(so, 0.0)) + min(max(so.x, so.y), 0.0) - outerRadius;
-    c *= clamp(0.5 - outer, 0.0, 1.0);
+    c *= within;
 
     float alpha = overlayMode > 0.5 ? 1.0 - inner : 1.0;
     fragColor = vec4(c * alpha, alpha) * qt_Opacity;
