@@ -3,15 +3,10 @@
 layout(location = 0) in vec2 qt_TexCoord0;
 layout(location = 0) out vec4 fragColor;
 
-// ---------------------------------------------------------------------------
-// Uniform block — Qt maps QML properties to these by name
-// ---------------------------------------------------------------------------
-
 layout(std140, binding = 0) uniform buf {
     mat4 qt_Matrix;
     float qt_Opacity;
 
-    // Shadertoy-compatible inputs
     float iTime;
     int iFrame;
     int u_indicator_type;
@@ -49,13 +44,10 @@ layout(std140, binding = 0) uniform buf {
     vec4 iMouse;
     vec4 iClock;
 
-    // 32 random floats in [0,1), rerolled by the host each time the shader
-    // pass is created — read them via sk_seed(i) to vary scenes per session
     mat4 iSeed0;
     mat4 iSeed1;
 };
 
-// Up to sixteen input textures, resolved from QML properties.
 layout(binding = 1) uniform sampler2D iChannel0;
 layout(binding = 2) uniform sampler2D iChannel1;
 layout(binding = 3) uniform sampler2D iChannel2;
@@ -80,18 +72,8 @@ layout(binding = 21) uniform sampler2D iChannel20;
 layout(binding = 22) uniform sampler2D iChannel21;
 layout(binding = 23) uniform sampler2D iChannel22;
 
-// ---------------------------------------------------------------------------
-// Shared constants
-// ---------------------------------------------------------------------------
-
-/// Canonical fail colour (227, 85, 50) in linear [0, 1] range.
 const vec3 sk_fail_color = vec3(227.0 / 255.0, 85.0 / 255.0, 50.0 / 255.0);
 
-// ---------------------------------------------------------------------------
-// sk_ — t3lock standard library
-// ---------------------------------------------------------------------------
-
-/// Random float in [0,1) for i in 0..31, fixed for the session.
 float sk_seed(int i) {
     mat4 m = i < 16 ? iSeed0 : iSeed1;
     return m[(i >> 2) & 3][i & 3];
@@ -103,9 +85,6 @@ float sk_ease_out_back(float t) {
     float x = t - 1.0;
     return 1.0 + c3 * x * x * x + c1 * x * x;
 }
-
-// _at variants evaluate the envelope at an arbitrary time t (<= iTime;
-// there is no future to sample) — for phase-shifted copies of an envelope
 
 float sk_keypulse_envelope_at(float t) {
     float age = t - u_last_key_time;
@@ -150,77 +129,41 @@ float sk_attention_envelope_at(float t) {
     return min(kf + load, 1.0);
 }
 float sk_attention_envelope() { return sk_attention_envelope_at(iTime); }
+const float SPEED      = 0.8;
+const float T_OFF1     = 6.0;
+const float T_ROTATE   = 1.749;
+const float T_OFF2     = 2.5;
+const float T_FILL     = 1.104;
+const float T_FILL_LAG = 0.067;
+const float T_ON       = 2.;
+const float T_UNFILL   = 1.;
+const float T_REST     = 0.2;
 
-// ---------------------------------------------------------------------------
-// Shader body follows (injected by convert-shaders.sh)
-// ---------------------------------------------------------------------------
-// yamp: and& ampersand lockscreen, cycling through a playlist of modes.
-// The build (convert-shaders.sh) concatenates NN_*.glsl in order, then
-// shader.glsl:
-//   00_knobs   — shared tuning constants, the mode table and playlist
-//   10_lib     — generic helpers (rng, easing, sdf primitives, ray/box, grain)
-//   20_modes   — mode sequencer machinery
-//   30_amp     — glyph SDF and the per-amp spin/fill clock
-//   40..42     — 2d modes: tiles (quadtree), field, drop
-//   50_solid   — raymarched 3d amp, 3d amp mode and halftone
-//   60..63     — shadow room: structure, outlet, phone, render
-//   shader     — key indicator, mainImage
-// Mode-specific knobs live at the top of their mode's file.
-//
-// Per amp, on its own clock (speed n*2*SPEED), the loop runs:
-//   off (long) -> rotate (J/P counter-spin 360) -> off (short)
-//   -> fill J (gradient wipe) -> fill P (offset wipe) -> on -> unfill -> loop
-// sdJ/sdP sample a baked SDF texture (gen_sdf.py); the design gap (PAD) of
-// the J is carved out of the P, so the pieces stay separated even mid-spin.
-
-// --- knobs ------------------------------------------------------------------
-const float SPEED      = 0.8;    // global animation speed multiplier
-const float T_OFF1     = 6.0;   // off, long (dark grey)
-const float T_ROTATE   = 1.749; // J/P fast 360 spin
-const float T_OFF2     = 2.5;   // off, short
-const float T_FILL     = 1.104;  // duration of each white fill wipe
-const float T_FILL_LAG = 0.067; // P wipe starts this long after J wipe
-const float T_ON       = 2.;  // fully white hold
-const float T_UNFILL   = 1.;  // wipes reverse out
-const float T_REST     = 0.2;   // grey tail before the loop restarts
-
-const float NOISE_LO    = 0.0;   // background noise brightness range
+const float NOISE_LO    = 0.0;
 const float NOISE_HI    = 0.05;
-const float NOISE_SCALE = 3.0;   // background noise texture frequency
-const float BG_SPEED    = 0.3;   // background scroll, fraction of SCROLL
-const float SCROLL      = 0.03;  // vertical scroll speed
+const float NOISE_SCALE = 3.0;
+const float BG_SPEED    = 0.3;
+const float SCROLL      = 0.03;
 
-// the global zoom flips on ZOOM_PERIOD, offset by half
-const float TRANS_DUR   = 1.2;   // zoom flip duration
-const float ZOOM_PERIOD = 60. * 8.; // seconds per zoom flip
-const float ZOOM_OUT    = 0.30;  // global zoom-out amount
+const float TRANS_DUR   = 1.2;
+const float ZOOM_PERIOD = 60. * 8.;
+const float ZOOM_OUT    = 0.30;
 
-// during a scene a bar PROGRESS_H px tall along the bottom edge shrinks towards
-// the next transition
 const float PROGRESS_H  = 2.;
-const float ZOOM_ECC    = 5.7;   // zoom target distance from screen center
-const float ZOOM_DRIFT  = 2300.7;  // zoom target orbit period (s) — offbeat
-                                 // vs ZOOM_PERIOD so the spot always differs
+const float ZOOM_ECC    = 5.7;
+const float ZOOM_DRIFT  = 2300.7;
 
 const float FILM_GRAIN = 0.15;
 const float FILM_FPS   = 24.;
 
-// key indicator: on keypress a black circle fills the screen while a blue
-// amp zooms in; each key bumps the amp, errors turn it red, inactivity
-// reverses everything
-const float IND_AMP    = 0.1;   // indicator amp scale (screen units)
-const float IND_BUMP   = 0.04;   // per-key amp scale bump
-const float IND_BRIGHT = 0.35;   // per-key brightness bump (toward white)
-const float IND_LAG    = 0.08;   // circle leads the amp by this, in and out
+const float IND_AMP    = 0.1;
+const float IND_BUMP   = 0.04;
+const float IND_BRIGHT = 0.35;
+const float IND_LAG    = 0.08;
 
-// and& brand gradient, sampled from andamp-amp-blue.png (top -> bottom)
 const vec3 GRAD_TOP = vec3(0.212, 0.671, 0.729);
 const vec3 GRAD_BOT = vec3(0.063, 0.596, 0.706);
 
-// --- modes -------------------------------------------------------------------
-// modes are scenes (MODE_DUR D) or transitions (flap, shatter: short, one
-// cycle each, on their own clock, carrying the handover from the scene
-// before to the scene after; see the sequencer (20_modes)
 const int MODE_TILES    = 0;
 const int MODE_FIELD    = 1;
 const int MODE_DROP     = 2;
@@ -265,21 +208,17 @@ const float T_PEEL = 7.0;
 const float T_GLITCH = 6.0;
 const float T_BLINDS = 7.0;
 const float T_STAMP = 6.5;
-// transitions all show the amp this tall, centred, and the tagline
 const float TRANS_AMP = 0.546;
 
 const float MODE_DUR[MODE_COUNT] = float[MODE_COUNT](D, D, D, D, D, D, D, D, D, D, D, D, D, T_FLAP, D, D, T_SHATTER, T_TITLE, T_IRIS, T_INK, T_TYPE, T_PEEL, T_GLITCH, T_BLINDS, T_STAMP, D, D, D);
 
-// derived state boundaries — don't touch, tune the knobs above
 const float ROT_START    = T_OFF1;
 const float FILLJ_START  = ROT_START + T_ROTATE + T_OFF2;
 const float FILLP_START  = FILLJ_START + T_FILL_LAG;
 const float ON_START     = FILLP_START + T_FILL;
 const float UNFILL_START = ON_START + T_ON;
 const float LOOP_LEN     = UNFILL_START + T_UNFILL + T_REST;
-// --- generic helpers ---------------------------------------------------------
-float gZoom = 1.;   // global zoom factor, set in mainImage — part of the
-                    // screen->tile-local distance scale
+float gZoom = 1.;
 
 #define Rot(a) mat2(cos(a),-sin(a),sin(a),cos(a))
 #define S(d) (1.-smoothstep(-1.3,1.3, (d)*iResolution.y ))
@@ -290,9 +229,7 @@ float gZoom = 1.;   // global zoom factor, set in mainImage — part of the
 
 const vec3 LUMA = vec3(0.299, 0.587, 0.114);
 
-vec2 gSeed = vec2(0.);   // session hash offset (sk_seed), set in mainImage —
-                         // reshuffles every random() draw, so the quadtree
-                         // pattern differs each session
+vec2 gSeed = vec2(0.);
 
 float random (vec2 p) {
     return fract(sin(dot(p.xy + gSeed, vec2(12.9898,78.233)))* 43758.5453123);
@@ -314,8 +251,6 @@ float cubicInOut(float t) {
     : 0.5 * pow(2.0 * t - 2.0, 3.0) + 1.0;
 }
 
-// alternates 0/1 every `period`, easing over TRANS_DUR at each flip;
-// block 0 (and anything before it) is 0
 float flipflop(float t, float period){
     float k = floor(t/period);
     float s = mod(k, 2.);
@@ -412,27 +347,11 @@ vec3 bez3(vec3 a, vec3 b, vec3 c, vec3 d, float t){
 vec2 catmull(vec2 a, vec2 b, vec2 c, vec2 d, float t){
     return 0.5 * (2. * b + (c - a) * t + (2. * a - 5. * b + 4. * c - d) * t * t + (3. * b - a - 3. * c + d) * t * t * t);
 }
-// --- mode sequencer ------------------------------------------------------------
-// The playlist (scenes with a transition after each) is walked once a frame
-// in LockContext (seqInfo), which hands over the slot playing as u_seq (mode,
-// seconds into it, a number unique to this showing, the mode before) and
-// u_seq2 (the mode after, how long this slot runs, how long the one before
-// ran; scene lengths live in LockContext's sceneTable). Scenes cut
-// straight into transitions and out of them; each transition draws the
-// scene before it and the one after it (gPrevCol, gNextCol) into its own
-// handover.
-
 float W[MODE_COUNT];
-// each mode's own clock (seconds since its slot began) and a number unique
-// to that showing, for the transitions
 float gModeT[MODE_COUNT];
 float gModeK[MODE_COUNT];
 float gDropStart = 0.;
 
-// the slot playing at time (dev jumps restart the playlist at the chosen
-// mode): a scene (gScene), or a transition (gTrans) between gPrev and gNext;
-// every mode it touches gets its own clock in gModeT and a number unique to
-// this showing in gModeK
 int gScene = 0, gTrans = -1, gPrev = 0, gNext = 0;
 vec3 gPrevCol = vec3(0.), gNextCol = vec3(0.);
 
@@ -457,25 +376,20 @@ void sequenceModes(vec2 q){
         if(gNext == MODE_DROP) gDropStart = iTime - modeTime + MODE_DUR[m];
     } else if(m == MODE_DROP) gDropStart = iTime - modeTime;
 }
-// --- and& ampersand: baked SDF texture (gen_sdf.py) -------------------------
-// iChannel0: R = J piece, G = P piece, glyph space [-SDF_BOX,SDF_BOX]^2
-// (v flipped), distances clamped to +-SDF_RANGE/2
-const float PAD = 0.0464;      // design gap, measured from the artwork
+const float PAD = 0.0464;
 const float SDF_BOX   = 0.75;
 const float SDF_RANGE = 0.25;
 float gFarPad = SDF_RANGE;
 
 vec2 glyphUV(vec2 p){ return vec2(p.x, -p.y) / (2.0 * SDF_BOX) + 0.5; }
 
-// the early-out branches return far + SDF_RANGE in 2d; the max() keeps the
-// field growing past the texture's clamp plateau
 float sdJ(vec2 p) {
-    float far = length(p) - 0.57;   // J fits in radius 0.554
+    float far = length(p) - 0.57;
     if (far > (gFarPad > 0. ? 0.05 : SDF_RANGE * 0.5)) return far + gFarPad;
     return max((texture(iChannel0, glyphUV(p)).r - 0.5) * SDF_RANGE, far);
 }
 float sdP(vec2 p) {
-    float far = length(p) - 0.66;   // P fits in radius 0.646
+    float far = length(p) - 0.66;
     if (far > (gFarPad > 0. ? 0.09 : SDF_RANGE * 0.5)) return far + gFarPad;
     return max((texture(iChannel0, glyphUV(p)).g - 0.5) * SDF_RANGE, far);
 }
@@ -490,17 +404,15 @@ float glyphDist(vec2 p){
     return min(d.x, d.y);
 }
 
-// brand gradient across the glyph (glyph space spans y in [-0.5,0.5])
 vec3 ampGradient(vec2 p){
     return mix(GRAD_BOT, GRAD_TOP, clamp(p.y + 0.5, 0., 1.));
 }
 
-// --- ampersand animation ------------------------------------------------------
-const vec2  CJ = vec2(-0.0644,-0.2581);   // J centroid (spin pivot)
-const vec2  CP = vec2( 0.0148, 0.0562);   // P centroid
-const vec2  SEED_J = vec2(-0.2871, 0.0267);  // wedge tip
-const vec2  SEED_P = vec2(-0.0192, 0.4142);  // top of the loop
-const float RJ = 0.76;                    // wipe radii covering each piece
+const vec2  CJ = vec2(-0.0644,-0.2581);
+const vec2  CP = vec2( 0.0148, 0.0562);
+const vec2  SEED_J = vec2(-0.2871, 0.0267);
+const vec2  SEED_P = vec2(-0.0192, 0.4142);
+const float RJ = 0.76;
 const float RP = 1.04;
 
 float fillAnim(float frame, float start){
@@ -511,7 +423,6 @@ float fillAnim(float frame, float start){
     return 0.;
 }
 
-// rotate state: J and P counter-spin a full turn
 void ampSpin(vec2 p, float frame, float dir, out vec2 pJ, out vec2 pP){
     pJ = p;
     pP = p;
@@ -522,7 +433,6 @@ void ampSpin(vec2 p, float frame, float dir, out vec2 pJ, out vec2 pP){
     }
 }
 
-// fill states: brand-gradient wipes clipped inside each piece
 float ampFill(vec2 pJ, vec2 pP, vec2 d, float frame){
     float fj = fillAnim(frame, FILLJ_START);
     float fp = fillAnim(frame, FILLP_START);
@@ -530,19 +440,16 @@ float ampFill(vec2 pJ, vec2 pP, vec2 d, float frame){
     float wp = max(d.y, length(pP-SEED_P) - (fp*(RP+0.02)-0.02));
     return min(wj, wp);
 }
-const float AMP_SCALE  = 0.94;  // glyph size within its tile
-const float TILE_PAD   = 0.01;  // circle padding to its cell edge
-const float PAD_ZOOM   = 1.;   // how much tile content zooms out with the
-                               // pad (1 = match the circle's shrink, 0 = off)
-const float BIG_CHANCE = 0.15;  // chance a cell promotes to one huge amp
-const float DARKEN = 0.25;        // off-amp darkening per subdivision level
-const float SCROLL_MIN = 0.045;  // tile content scroll speed, random per tile
+const float AMP_SCALE  = 0.94;
+const float TILE_PAD   = 0.01;
+const float PAD_ZOOM   = 1.;
+const float BIG_CHANCE = 0.15;
+const float DARKEN = 0.25;
+const float SCROLL_MIN = 0.045;
 const float SCROLL_MAX = 0.09;
-const float RING_BRIGHT = 0.3;    // border ring brightness
-const float RING_WIDTH  = 0.0025; // border ring half-width, screen-height
-                                  // units — same thickness at every level
+const float RING_BRIGHT = 0.3;
+const float RING_WIDTH  = 0.0025;
 
-// tile zoom pulse: up during rotate, hold, down during unfill
 float pulseAnim(float n){
     float frame = mod(iTime*n*2.*SPEED, LOOP_LEN);
     if(frame >= ROT_START && frame < ROT_START+T_ROTATE)
@@ -557,13 +464,9 @@ float pulseAnim(float n){
 vec3 drawAmp(vec2 p, float n, float sqd, float depth, float tileDepth){
     float tshade = pow(1. - DARKEN, tileDepth);
 
-    // tile distance in screen-height units: undo the zoom, the two fixed
-    // x2 grid scales and the tile's subdivision levels
     float sqs = sqd / (4. * exp2(tileDepth) * gZoom);
     if (sqs * iResolution.y > 1.5) return vec3(0.);
 
-    // content clip at the rim: fades out fully AT the rim so nothing leaks
-    // through the border ring's outer AA
     float rim = S(sqs + 1.3/iResolution.y);
 
     float frame = mod(iTime*n*2.*SPEED, LOOP_LEN);
@@ -572,14 +475,11 @@ vec3 drawAmp(vec2 p, float n, float sqd, float depth, float tileDepth){
     ampSpin(p, frame, (fract(n)<0.5)? -1. : 1., pJ, pP);
     vec2 d = ampPieces(pJ, pP);
 
-    // grey base, darker per subdivision level, then the gradient fill
     float dAmp = max(sqd, min(d.x, d.y) * AMP_SCALE);
     vec3 col = mix(vec3(0.), vec3(0.3) * pow(1. - DARKEN, depth), S(dAmp) * rim);
     float dw = max(sqd, ampFill(pJ, pP, d, frame) * AMP_SCALE);
     col = mix(col, ampGradient(p), S(dw) * rim);
 
-    // hard border ring on the rim, drawn on the screen-space distance so
-    // every level gets the same thickness
     float dring = abs(sqs + RING_WIDTH) - RING_WIDTH;
     return mix(col, vec3(RING_BRIGHT) * tshade, S(dring));
 }
@@ -588,10 +488,8 @@ vec3 quadTree(vec2 p, float nn, float depth){
     p*=2.;
     float sqd = max(length(p), 1e-6) - (1. - TILE_PAD);
 
-    // with a large pad the circle shrinks — zoom the content out to match
     p *= 1. + TILE_PAD / (1. - TILE_PAD) * PAD_ZOOM;
 
-    // extra-large level: sometimes the whole cell is one huge ampersand
     if(fract(nn*57.31) < BIG_CHANCE){
         return drawAmp(p*0.5, nn+0.3, sqd, depth, depth);
     }
@@ -609,9 +507,8 @@ vec3 quadTree(vec2 p, float nn, float depth){
     float n = random(id)*nn;
     float n2 = n;
     vec2 cell = id;
-    float ad = depth;   // per-amp depth; `depth` stays the tile's
+    float ad = depth;
 
-    // four subdivision levels (the last two add the extra-small amps)
     float thresholds[4] = float[](0.3+nn, 0.8+nn, 0.9+nn*0.5, 0.93+nn*0.5);
 
     for (int i = 0; i < 4; i++)
@@ -2095,9 +1992,6 @@ vec3 penrose(vec2 q, vec2 tp){
     }
     return col;
 }
-// --- scope: XY oscilloscope tracing the amp outline ---------------------------
-// iChannel8: beam path (gen_scope.py), iChannel9: phosphor feedback buffer
-// (bufferScope: R = fast decay, G = slow decay, A = time of the last frame)
 const vec3  SCOPE_HOT      = vec3(0.85, 0.97, 1.);
 const float SCOPE_H        = 0.84;
 const vec3  SCOPE_GRID_COL = vec3(0.7);
@@ -2133,7 +2027,6 @@ vec3 scopeVertex(int i){
     return vec3(v, a.b > 127. ? 1. : 0.);
 }
 
-// beam position (screen space) and lit flag at time t
 vec3 scopeBeam(float t){
     float s = mod(t, SCOPE_LOOP) / SCOPE_LOOP;
     float fi = s * float(SCOPE_N);
@@ -2151,8 +2044,6 @@ vec3 scopeBeam(float t){
     return vec3(p, mix(mix(SCOPE_RETRACE, 1., a.z), 1., m));
 }
 
-// phosphor energy deposited at q by the beam between t0 and t1; segment
-// bodies only (no caps) so consecutive segments tile without beading
 vec2 scopeDeposit(vec2 q, float t0, float t1){
     float dt = t1 - t0;
     if(dt <= 0.) return vec2(0.);
@@ -2221,11 +2112,6 @@ vec3 scope(vec2 q, vec2 tp){
     light = mix(light, SCOPE_HOT, smoothstep(0.8, 2.5, I));
     return col + light;
 }
-// --- spectrum: spectrogram waterfall with the amp hidden in the signal ---------
-// frequency runs left to right, time scrolls down from the live spectrum strip
-// at the top; every cell is a pure function of (bin, frame), so rows scroll
-// without a feedback buffer. Every SPEC_PERIOD the amp is transmitted, one
-// glyph row per frame, so it builds up under the strip and scrolls away.
 const int   SPEC_BINS      = 320;
 const float SPEC_SPEED     = 0.03;
 const float SPEC_ROW       = 0.004;
@@ -2291,7 +2177,6 @@ float specPower(int bin, int frame){
 
 float specLevel(float P){ return clamp((log(P) - SPEC_LO) / (SPEC_HI - SPEC_LO), 0., 1.); }
 
-// bilinear between the four (bin, frame) cells around (fb, ff)
 float specAt(float fb, float ff){
     vec2 c = vec2(fb, ff) - 0.5;
     ivec2 i = ivec2(floor(c));
@@ -2335,24 +2220,11 @@ vec3 spectrum(vec2 q, vec2 tp){
     col = mix(col, SPEC_GRID_COL, 0.35 * max(tk, S(abs(q.y - top) - 0.0005)));
     return col;
 }
-// --- prism: white light dispersed through an amp-shaped glass prism -----------
-// the beam is rolled per session by scene.qml (u_prism_ray: glyph-space start
-// xy, angle z), from the left half of the screen through the centre with some
-// jitter; u_prism_beam (x = height, y = tilt) offsets it from the preview panel.
-// bufferPrismState traces PRISM_RAYS wavelengths through the
-// glyph SDF (Snell at every edge, total internal reflection where it happens)
-// into iChannel8 (prismTexel(ray, j) = j-th path point in glyph space, xy),
-// w = 1 while the path goes on. bufferPrismLight sums the spectral rays
-// additively (where they overlap they add back up to white) into a linear
-// light buffer, PRISM_CHUNK rays per update (u_prism_chunk, driven by
-// scene.qml) accumulated over its own previous output in iChannel9, only
-// when the beam moves; the main pass tonemaps it from iChannel8.
 const int   PRISM_RAYS     = 4000;
 const int   PRISM_ROW      = 125;
 const int   PRISM_CHUNK    = 10;
 const int   PRISM_PTS      = 10;
 
-// state texel of path point j of ray i: PRISM_ROW rays side by side per row
 ivec2 prismTexel(int i, int j){ return ivec2((i % PRISM_ROW) * PRISM_PTS + j, i / PRISM_ROW); }
 const float PRISM_SCALE    = 0.5;
 const vec2  PRISM_CENTER   = vec2(0.05, 0.);
@@ -2371,7 +2243,6 @@ float prismLambda(int i){ return mix(400., 700., (float(i) + 0.5) / float(PRISM_
 
 vec3 prismBump(vec3 x, vec3 y){ return clamp(1. - x * x - y, 0., 1.); }
 
-// Zucconi's 6-bump fit of the visible spectrum
 vec3 prismSpectral(float w){
     float x = clamp((w - 400.) / 300., 0., 1.);
     return prismBump(vec3(3.54585104, 2.93225262, 2.41593945) * (x - vec3(0.69549072, 0.49228336, 0.27699880)), vec3(0.02312639, 0.15225084, 0.52607955))
@@ -2412,8 +2283,6 @@ vec4 prismState(int i, int j){
     return vec4(0.);
 }
 
-// a single ray's line profile at signed distance s (beam width w), and its
-// antiderivative in s
 float prismProfile(float s, float w){
     float x = s / w;
     return sqrt(PRISM_BEAM_W / w) * (exp(-x * x) + PRISM_GLOW * exp(-abs(s) / (6. * w)));
@@ -2431,10 +2300,6 @@ float prismCum(float s, float w){
 
 vec2 prismPt(vec4 p){ return p.xy * PRISM_SCALE + PRISM_CENTER; }
 
-// linear light of rays [i0, i0 + PRISM_CHUNK). Each neighbouring pair of rays
-// that takes the same route is a ribbon: the continuum of rays between them,
-// i.e. the line profile averaged across the ribbon. Pairs that part ways
-// (different bounces, far apart) fall back to drawing the ray as a line.
 vec3 prismLight(vec2 q, int i0){
     vec3 norm = vec3(0.);
     for(int i = 0; i < 96; i++) norm += prismSpectral(mix(400., 700., (float(i) + 0.5) / 96.));
@@ -2489,21 +2354,11 @@ vec3 prism(vec2 q, vec2 tp){
     col = mix(col, PRISM_LINE_COL * shade, max(fade * PRISM_EDGE_A, S(abs(gd) - PRISM_LINE_W) * 0.9));
     return col + 1. - exp(-texture(iChannel8, roomUV(q)).rgb * PRISM_GAIN);
 }
-// --- gasket: endless zoom into an inverted Apollonian gasket of amps ----------
-// The gasket is a lattice of tangent circles (centres on half-integers) whose
-// square gaps hold, inverted about the gap centre (p -> 0.25 p / |p|^2), the
-// whole lattice again. The screen is inverted onto it too (u -> 0.1 / conj u
-// + GASK_O), and GASK_O is chosen so that one level down is an exact
-// anti-similar copy of the level above about the fixed point GASK_FIX: two
-// levels down is the same picture scaled by GASK_ZOOM. Zooming that far into
-// GASK_FIX over GASK_PERIOD and wrapping is seamless, and every circle keeps
-// its screen size and place, so animation clocks keyed on those (see below)
-// carry on across the wrap.
 const float GASK_PERIOD = 40.;
 const float GASK_INV    = 0.1;
-const float GASK_O      = -0.20710678;   // (1 - sqrt 2) / 2
-const float GASK_FIX    = 0.07071068;    // 0.1 / sqrt 2
-const float GASK_ZOOM   = 33.970563;     // (3 + 2 sqrt 2)^2
+const float GASK_O      = -0.20710678;
+const float GASK_FIX    = 0.07071068;
+const float GASK_ZOOM   = 33.970563;
 const float GASK_VIEW   = 0.04;
 const int   GASK_LEVELS = 20;
 const float GASK_AMP    = 0.68;
@@ -2512,7 +2367,7 @@ const float GASK_RING   = 0.0025;
 const vec3  GASK_RING_COL = mix(GRAD_BOT, GRAD_TOP, 0.5) * 0.5;
 const vec2  GASK_FADE   = vec2(3., 200.);
 const float GASK_FADE_A = 0.5;
-const float GASK_CYCLES = 3.;            // amp loops per zoom period, integer
+const float GASK_CYCLES = 3.;
 const float GASK_OFF    = 0.15;
 const vec3  GASK_DEEP   = vec3(0.3);
 const vec2  GASK_TINT   = vec2(4., 250.);
@@ -2526,14 +2381,11 @@ const float GASK_SHADOW = 0.6;
 const float GASK_SHADOW_OFF = 0.08;
 const float GASK_SHADOW_SOFT = 0.06;
 
-// circle (xy centre, z radius) inverted about the origin with factor f
 vec3 gaskInvert(vec3 c, float f){
     float k = dot(c.xy, c.xy) - c.z * c.z;
     return vec3(f * c.xy / k, f * c.z / abs(k));
 }
 
-// circle (centre, radius) of level i, in level-i coordinates, mapped back up
-// through every level onto the screen
 vec3 gaskScreen(vec3 c, int i, vec2 gap[GASK_LEVELS], float z){
     for(int k = i - 1; k >= 0; k--){
         c = gaskInvert(c, 0.25);
@@ -2560,15 +2412,10 @@ vec3 gasket(vec2 q, vec2 tp){
     for(int i = 0; i < GASK_LEVELS; i++){
         vec2 cell = floor(p);
         float sqd = length(p - cell - 0.5) - 0.5 * (1. - GASK_PAD);
-        // below level 0 the four circles round the origin are the parent
-        // gap's bounding circles mapped onto themselves: already drawn
         bool parent = i > 0 && abs(cell.x + 0.5) < 1. && abs(cell.y + 0.5) < 1.;
         if(!parent && sqd < px * 1.3){
             vec3 c = gaskScreen(vec3(cell + 0.5, 0.5 * (1. - GASK_PAD)), i, gap, z);
 
-            // the amp clock runs on the circle's screen size, which grows in
-            // step with the zoom, and its angle round the zoom centre: the
-            // same circle after a loop is in the same state
             float ang = atan(c.y, c.x);
             float ph = GASK_CYCLES * log(c.z) / log(GASK_ZOOM) + 0.5 * sin(3. * ang);
             float frame = LOOP_LEN * fract(ph);
@@ -2587,8 +2434,6 @@ vec3 gasket(vec2 q, vec2 tp){
             inner = mix(inner, mix(ampGradient(gp), GASK_DEEP, deep), S(max(sd, ampFill(pJ, pP, d, frame) * sc)));
             inner = mix(inner, mix(GASK_RING_COL, GASK_DEEP * 0.5, deep), S(abs(sd + GASK_RING) - GASK_RING));
 
-            // embossed amp: compare the glyph with itself nudged towards the
-            // light, lit where its edge faces the light, shaded opposite
             vec2 qJ, qP;
             ampSpin(gp + L.xy * GASK_EMBOSS_D, frame, dir, qJ, qP);
             vec2 d2 = ampPieces(qJ, qP);
@@ -2596,7 +2441,6 @@ vec3 gasket(vec2 q, vec2 tp){
             float m0 = smoothstep(w, -w, min(d.x, d.y)), m1 = smoothstep(w, -w, min(d2.x, d2.y));
             inner *= 1. + GASK_EMBOSS * (m0 - m1);
 
-            // bevelled rim: the face tilts outwards over the last stretch
             float t = clamp(-sd / (c.z * GASK_BEVEL), 0., 1.);
             vec3 n = normalize(vec3(normalize(rel) * GASK_BEVEL_K * (1. - t) * (1. - t), 1.));
             inner *= dot(n, L) / L.z;
@@ -2609,8 +2453,6 @@ vec3 gasket(vec2 q, vec2 tp){
         vec2 l = fract(p - 0.5) - 0.5;
         gap[i] = p - l;
 
-        // drop shadows of this gap's four bounding circles on everything
-        // behind them (the parents' were cast a level up)
         bool home = i > 0 && gap[i] == vec2(0.);
         if(!home && length(l) < 0.42){
             for(int k = 0; k < 4; k++){
@@ -2627,26 +2469,6 @@ vec3 gasket(vec2 q, vec2 tp){
     }
     return col * (1. - GASK_SHADOW * shadow);
 }
-// --- gravity: amps fired into a sun and three planets -------------------------
-// the planets run on exact circular Kepler orbits (pure functions of time);
-// the amps are test particles. bufferGravState integrates them (leapfrog,
-// adaptive substeps) over its own previous output in iChannel9, one row per
-// amp: x=0 pos.xy vel.xy, x=1 status (0 dead, 1 flying, 2 crashed,
-// 3 parked round a planet), time of the last launch/release/crash/capture,
-// position before the last step, x=2 last integration time, x=3 this
-// frame's path segment for the trail pass, x=4 parking orbit (planet,
-// radius, phase at capture, angular velocity), x=5 the capture's start
-// radius and angular velocity, eased into the parking orbit over GRAV_RETRO. Texels from x=GRAV_GRID_X on are a coarse screen grid, one
-// GRAV_CELL square per texel, each a 96-bit mask (24 per channel) of the
-// amps near it, so the full-screen passes only look at those.
-// bufferGravTrail is a decaying phosphor of the segments.
-// Each amp relaunches every GRAV_CYCLE, the slots evenly staggered, from a
-// fresh random spot just off screen with its own aim and speed.
-// Planets can't capture on gravity alone (nothing sheds the energy, and the
-// rails aren't Kepler), so amps do it with their rockets: swinging through
-// periapsis of a planet close and slow enough, some fire a retro burn into a
-// circular parking orbit, ride along for a while, then burn out again.
-// Some do the same round the sun at their first periapsis.
 const float GRAV_GM      = 1.35e-3;
 const vec2  GRAV_ORBIT[3] = vec2[3](vec2(0.14, 0.3), vec2(0.26, 2.4), vec2(0.40, 4.4));
 const float GRAV_RAD[4]  = float[4](0.06, 0.018, 0.03, 0.024);
@@ -2962,16 +2784,6 @@ vec3 gravity(vec2 q, vec2 tp){
     }
     return col;
 }
-// --- fluid: a stirred incompressible fluid, amps tinted by its shear stress ----
-// bufferFluid is a W x H grid over the screen (row 0 at the top, cell units)
-// plus one extra row holding the time of the last step, run over its own
-// previous output in iChannel9: xy velocity (cells/s), z pressure, w the
-// strain rate, low-passed and carried with the flow. Each step advects
-// (semi-Lagrangian), relaxes the pressure one Jacobi sweep (warm-started from
-// the last frame) and projects, adds vorticity confinement, and drags the
-// fluid along with FLUID_STIRS invisible spoons and the odd jet kick.
-// The main pass reads it from iChannel12: amps sit on a lattice, pushed off
-// their spot and twisted by the local flow, and turn blue with the stress.
 const int   FLUID_STIRS     = 3;
 const float FLUID_STIR_R    = 14.;
 const float FLUID_STIR_GRIP = 10.;
@@ -3121,26 +2933,6 @@ vec3 fluid(vec2 q, vec2 tp){
     }
     return mix(col, ac, S(best));
 }
-// --- flap: a split-flap board (transition) -----------------------------------
-// FLAP_ROWS rows of tiles, each split at a hinge. On its own clock the board
-// flips over the old scene to the amp (TRANS_AMP tall) from FLAP_IN_AT, the
-// tagline flaps in along the bottom, and from FLAP_OUT_AT it flips on to
-// the new scene; a tile showing a scene and not flipping is just the scene.
-// A change of picture: a sweep from a random direction sets each tile off, which
-// clatters through a few random cards (FLAP_T per flip) before landing on its
-// piece of the new picture. A flip drops the top half of the old card over
-// the hinge: on the way down it shows the old card's top, past vertical the
-// new card's bottom (its back), foreshortened and widened towards the free
-// edge. Pictures are sampled in screen space, so big ones run across tiles.
-// Some tiles carry characters (black card, white
-// Montserrat from the flap_font.png atlas in iChannel13, gen_flapfont.py):
-// the small-amp picture shows the clock top right, whose digits roll forward when
-// iClock changes (u_clock_prev, u_clock_at), and FLAP_TEXT_AT into the blue
-// amp picture FLAP_TEXT flaps in below it on two lines, letter by letter,
-// and into the inverted one FLAP_URL along the top right. Text slots are
-// j < 32 for FLAP_TEXT, 32 + i for FLAP_URL.
-// A card is ivec2(kind, value): 0 picture, 1 scramble, 2 character (-1
-// blank) on black, 3 character + 1 + 128 * picture over that picture.
 const float FLAP_ROWS   = 12.;
 const float FLAP_ASPECT = 0.72;
 const float FLAP_IN_AT  = 0.;
@@ -3193,9 +2985,6 @@ float flapGlyph(int ch, vec2 l){
     return (texture(iChannel13, (cell + uv) / FLAP_FONT_GRID).r - 0.5) * FLAP_FONT_RANGE;
 }
 
-// board states come in threes: the old scene, the amp with the tagline, the
-// new scene; the board flips old -> amp at FLAP_IN_AT and amp -> new at
-// FLAP_OUT_AT
 int flapState(float n){ return int(mod(n, 3.) + .5); }
 
 int flapPic(float n){ int s = flapState(n); return s == 0 ? FLAP_PREV : s == 1 ? 0 : FLAP_NEXT; }
@@ -3283,7 +3072,6 @@ vec3 flapRender(ivec2 c, float n, vec2 id, vec2 g, vec2 l, float th){
     return mix(FLAP_BLACK, FLAP_WHITE, S(flapGlyph(c.y, l) * th));
 }
 
-// card k of a flip run: ev 0 board change, 1 text, 2 clock digit
 ivec2 flapCard(int ev, int k, int m, float n, vec2 id, float st, int j, int prv, int base){
     if(ev == 0){
         if(k <= 0) return flapFace(n - 1., id, 1e4);
@@ -3376,21 +3164,6 @@ vec3 flap(vec2 q, vec2 tp){
     col = mix(col, FLAP_HOUSING, S(abs(l.y * th) - FLAP_GAP * 0.5 * th) * S(box));
     return col;
 }
-// --- grid: flying through an endless lattice of flat amps ---------------------
-// Flat amps face the camera on planes z = (k + 0.5) GRID_S, each plane a grid
-// of amps GRID_S apart, so together they fill space. Nothing is marched: for
-// each pixel the ray is intersected with the planes ahead, front to back,
-// and at each crossing only the amp of that cell is tested (one glyph lookup,
-// skipped outside its bounding circle), composited with coverage-based AA
-// until opaque. The camera glides down the corridor along x = y = 0 with a
-// gentle sway and roll, so the amps stream past on all sides. Each amp runs
-// the usual clock (counter-spin, fill wipes) on its own phase and speed, and
-// distance fog fades the far planes into a haze that runs from the brand
-// gradient up close to pale cyan far off (GRID_DEPTH_K), with a slowly
-// pulsing light at the end of the tunnel, round the forward axis. The
-// fog factors step by a constant ratio per plane. Amps past GRID_LOD don't
-// animate: a plain glyph, lit (blue) with the share of the loop an amp
-// spends filled (GRID_LOD_LIT), else black.
 const float GRID_S      = 1.6;
 const float GRID_AMP    = 0.432;
 const float GRID_BOUND  = 0.325;
@@ -3469,46 +3242,6 @@ vec3 grid(vec2 q, vec2 tp){
     }
     return col + (1. - a) * far + bgNoise(tp) * 0.3;
 }
-// --- stars: the real night sky over Vienna, every star an amp -----------------
-// The sky comes from sky.png in iChannel14 (gen_sky.py: Hipparcos stars to
-// mag 5 with a sky-cell index, and the tour targets: constellations,
-// asterisms, deep-sky objects, named stars and planets, with figures and
-// names). u_lst is the local sidereal time when the pass was created; the sky
-// turns from there at SKY_RATE, the real sidereal rate. u_planets holds Venus,
-// Mars, Jupiter and Saturn for the day (unit vector, magnitude), worked out
-// in scene.qml from orbital elements; u_algol is Algol's magnitude now,
-// from its eclipse ephemeris. u_bodies (scene.qml, updated live) holds the
-// Moon (direction, illuminated fraction), the Sun, and the ISS now and a few
-// seconds ago (direction; 0 not up or no orbit, 1 in Earth's shadow, 2
-// sunlit), propagated from its Celestrak TLE. The sky turns at the real
-// sidereal rate, so all of it matches the real sky. The ecliptic (gold) and
-// celestial equator (teal) are drawn as faint great circles, with a small
-// ring round the north celestial pole; the Moon is a disc lit on the
-// side facing the Sun (a real crescent or gibbous), mottled from the noise
-// texture, the ISS the satellite emoji (baked into
-// sky.png) with its trail.
-// Every SKY_PERIOD a target that is well up is picked and the camera swings
-// over to it (ease in-out over SKY_MOVE), holds it SKY_HOLD, takes it down
-// again over SKY_OFF (lines retracting, stars shrinking) and rests until the
-// next; its figure draws itself in line
-// by line over SKY_DRAW (teal for constellations, gold for asterisms,
-// dashed for star-hopping guides) or a
-// marker ring opens round it, its stars swell (SKY_GROW) and glow in their
-// own colour, and its name is set under it in the flap font (iChannel13). bufferStars works the
-// target and camera out once per frame (SKY_FIG_W texels, iChannel15 in the
-// main pass): x = 0 (target, envelope, label position), x = 1 the figure's
-// screen bounding box, x = 2 (segments, name length, name width, type),
-// x = 3 the camera axis, x = 4 (marker radius, draw-in progress, fade
-// out), x = 5.. the deep-sky
-// objects' screen circles (centre, radius, in front), then one texel per
-// segment.
-// Each pixel's ray is turned into RA/Dec and only the stars listed in its sky
-// cell are drawn: an upright amp sized and brightened by magnitude, tinted by
-// B-V, twinkling. Under them lie the Milky Way (a band about the galactic
-// plane, a bulge towards the centre, the Great Rift, mottled by noise) and
-// the deep-sky objects' glows; over them the planets, the odd meteor and a
-// satellite now and then, all moving on great circles; a dark ridge cuts the
-// horizon, and a horizon gizmo (skyGizmo) is drawn over everything.
 const float SKY_LAT     = 0.84142;
 const float SKY_RATE    = 7.2921159e-5;
 const float SKY_FOCAL   = 1.;
@@ -3592,7 +3325,6 @@ float skyNoise3(vec3 p){
     return mix(mix(m.x, m.y, f.x), mix(m.z, m.w, f.x), f.y);
 }
 
-// equatorial frame of the local horizon at time t: columns E, N, U
 mat3 skyHorizon(float t){
     float lst = u_lst + t * SKY_RATE;
     vec3 U = vec3(cos(SKY_LAT) * cos(lst), cos(SKY_LAT) * sin(lst), sin(SKY_LAT));
@@ -3605,7 +3337,6 @@ void skyCamera(vec3 fw, out vec3 rt, out vec3 up){
     up = cross(rt, fw);
 }
 
-// screen position of a local (E, N, U) direction
 vec2 skyScreen(vec3 l, vec3 fw, vec3 rt, vec3 up, out float z){
     z = dot(l, fw);
     return SKY_FOCAL * vec2(dot(l, rt), dot(l, up)) / max(z, 1e-4);
@@ -3617,15 +3348,11 @@ vec2 skyProject(vec3 s, mat3 H, vec3 fw, vec3 rt, vec3 up, out float z){
 
 int skyRec(int c){ return 36 * 1024 + 32 * c; }
 
-// the ISS now: its position at the last update moved on along its motion over
-// the SKY_ISS_DT before it, so it glides between updates
 vec3 skyIss(out vec3 vel){
     vel = (u_bodies[2].xyz - u_bodies[3].xyz) / SKY_ISS_DT;
     return normalize(u_bodies[2].xyz + vel * (iTime - u_bodies[3].w));
 }
 
-// the emoji at x0 of sky.png's emoji rows (0 the satellite, 128 the shark)
-// at uv (0..1, y down), premultiplied, bilinear
 vec4 skyEmojiAt(vec2 uv, int x0){
     vec2 f = clamp(uv * 64. - 0.5, 0., 63.);
     ivec2 i = ivec2(floor(f));
@@ -3649,8 +3376,6 @@ vec3 skyTarget(int c){
     return skyVec(skyRec(c) + 2);
 }
 
-// the target of period k: the first, from a hashed start, that is well up
-// at the period's start
 int skyPick(float k){
     mat3 H = skyHorizon(k * SKY_PERIOD);
     int base = int(random(vec2(k, 0.37)) * float(SKY_TARGETS));
@@ -3661,7 +3386,6 @@ int skyPick(float k){
     return base;
 }
 
-// camera axis looking at target c, kept within SKY_ALT_RANGE of altitude
 vec3 skyAim(int c, mat3 H){
     vec3 l = skyTarget(c) * H;
     float az = atan(l.x, l.y), alt = clamp(asin(clamp(l.z, -1., 1.)) - SKY_AIM_DROP, SKY_ALT_RANGE.x, SKY_ALT_RANGE.y);
@@ -3764,8 +3488,6 @@ vec3 skyDeep(vec3 d, vec2 q, int act){
     return col;
 }
 
-// distance to a label of up to two characters (flap font indices, -1 none)
-// centred at p, h tall
 float skyLabel(vec2 q, vec2 p, int c0, int c1, float h){
     vec2 t = (q - p) / h;
     float n = c1 < 0 ? 1. : 2.;
@@ -3775,12 +3497,6 @@ float skyLabel(vec2 q, vec2 p, int c0, int c1, float h){
     return d * h;
 }
 
-// the horizon gizmo: altitude rings and meridians every SKY_GIZMO_STEP (the
-// horizon and every third meridian stronger, meridians fading out at the
-// zenith), compass points on the horizon (slid up their meridian to stay
-// SKY_COMPASS_EDGE above the bottom of the screen) and altitudes up the meridian
-// nearest the view; the compass points come back in over, to go on top of
-// the ridge, the rest lies behind it
 vec3 skyGizmo(vec2 q, vec3 rl, vec3 fw, vec3 rt, vec3 up, out vec3 over){
     float px = 1. / (SKY_FOCAL * iResolution.y);
     float alt = asin(clamp(rl.z, -1., 1.)), az = atan(rl.x, rl.y);
@@ -3822,14 +3538,10 @@ vec3 skyGizmo(vec2 q, vec3 rl, vec3 fw, vec3 rt, vec3 up, out vec3 over){
     return SKY_GIZMO * (g + SKY_GIZMO_A.y * 4. * S(dt));
 }
 
-// how far segment i of n has drawn in at progress p (segments start one
-// after another, each growing from its first star)
 float skyReveal(float p, int i, int n){
     return clamp(p * (1. + SKY_STAGGER) - SKY_STAGGER * float(i) / float(max(n, 1)), 0., 1.);
 }
 
-// how much the star at screen position sp is highlighted as a point target
-// (figure stars are drawn over by the figure pass)
 float skyLit(vec2 sp, vec4 f0, vec4 f2, vec4 f4){
     if(f0.y <= 0. && f4.y <= 0.) return 0.;
     float g = 0.;
@@ -3838,7 +3550,6 @@ float skyLit(vec2 sp, vec4 f0, vec4 f2, vec4 f4){
     return 0.;
 }
 
-// a point moving on a great circle in local (E, N, U), seeded by h
 vec3 skyTrack(float h, float ang){
     float az = 6.2831853 * random(vec2(h, 1.1)), alt = 0.35 + 0.6 * random(vec2(h, 2.3));
     vec3 s = vec3(sin(az) * cos(alt), cos(az) * cos(alt), sin(alt));
@@ -4046,23 +3757,6 @@ vec3 stars(vec2 q, vec2 tp){
     col = mix(col, SKY_GROUND, ground) + over;
     return col + bgNoise(tp) * 0.2;
 }
-// --- shatter: a glass amp shot three times, bursting and rewinding ----------
-// A transition, SH_PERIOD long on its own clock: the old scene dims away
-// (SH_DIM) as a glass amp (SH_SCALE tall) takes bullets at SH_HITS
-// times, each at one of the SH_SPOTS points inside the glyph: a flash, a hole,
-// and a web of cracks round it. The cracks and shards come from a Voronoi
-// in log-polar space round the impact (SH_SECTORS round, rings growing
-// outwards), so pieces are small at the hole and large far from it. The
-// last hit bursts it along that impact's pattern: every piece flies off away
-// from the hole (faster the closer it was), tumbling and falling out of the
-// frame. SH_TEXT_AT after the burst FLAP_TEXT pops in on an ease-out-back
-// in Montserrat (the flap font atlas, SH_ADV advances in cell heights) and
-// holds until it shrinks away as the period ends, when a new amp flies in, growing out
-// of the distance on a fast ease-out-back (SH_IN). A
-// pixel finds its piece by undoing each nearby piece's motion and checking
-// that the point it lands on belongs to that piece; as every piece flies
-// straight out from the hole (plus the shared lift and fall), only the
-// SH_REACH sectors either side of the pixel's own direction are tried.
 const float SH_PERIOD   = T_SHATTER;
 const float SH_SCALE    = TRANS_AMP;
 const vec3  SH_HITS     = vec3(2.2, 3., 3.8);
@@ -4098,13 +3792,11 @@ vec2 shSeed(vec2 cell, float key){
     return cell + 0.15 + 0.7 * vec2(random(cell + key), random(cell.yx + key + 7.3));
 }
 
-// log-polar coordinates of glyph point g round impact c
 vec2 shPolar(vec2 g, vec2 c){
     vec2 v = g - c;
     return vec2(atan(v.y, v.x) / 6.2831853 * SH_SECTORS, log(length(v) + 0.02) * SH_RING);
 }
 
-// nearest Voronoi seed's cell (x) and F2 - F1 (y, crack distance) at log-polar u
 vec3 shVoronoi(vec2 u, float key, out vec2 nrm){
     vec2 iu = floor(u);
     float d1 = 1e9, d2 = 1e9;
@@ -4120,10 +3812,6 @@ vec3 shVoronoi(vec2 u, float key, out vec2 nrm){
     return vec3(best, d2 - d1);
 }
 
-// colour of a crack through glyph point g round impact c whose Voronoi edge
-// has log-polar normal n: the edge's direction on the glass, carried back
-// from log-polar space, decides how much of the light it catches, from deep
-// amp blue to a bright teal glint
 vec3 shCrackColour(vec2 g, vec2 c, vec2 n){
     vec2 er = normalize(g - c + 1e-6), et = vec2(-er.y, er.x);
     vec2 en = normalize(et * n.x * SH_SECTORS / 6.2831853 + er * n.y * SH_RING);
@@ -4131,7 +3819,6 @@ vec3 shCrackColour(vec2 g, vec2 c, vec2 n){
     return mix(GRAD_BOT * 0.45, mix(GRAD_TOP, vec3(1.), 0.45) * 1.25, lit * lit);
 }
 
-// a piece's centre in glyph space
 vec2 shCentre(vec2 cell, vec2 c, float key){
     vec2 s = shSeed(cell, key);
     float a = s.x / SH_SECTORS * 6.2831853, r = exp(s.y / SH_RING) - 0.02;
@@ -4232,12 +3919,6 @@ vec3 shatter(vec2 q, vec2 tp){
     }
     return col;
 }
-// --- title: the amp and the tagline -----------------------------------------
-// A transition, T_TITLE long on its own clock: the old scene dims away over
-// TI_FADE, then the amp (TI_AMP tall) and FLAP_TEXT pop in one
-// after the other on an ease-out-back (TI_AT, TI_IN), hold, shrink away in
-// turn (TI_OUT) and the new scene comes up over the last TI_FADE. Text is
-// Montserrat from the flap font atlas, TI_TAG_ADV advances in cell heights.
 const float TI_FADE   = 0.45;
 const vec2  TI_AT     = vec2(0.35, 0.6);
 const float TI_IN     = 0.6;
@@ -4285,10 +3966,6 @@ vec3 title(vec2 q, vec2 tp){
     return col;
 }
 
-// --- shared by the transitions after this one --------------------------------
-// tcCard draws the amp (TC_AMP tall) and the tagline under it round c, each
-// scaled about its own centre (as, ts); tcBack is the ease-out-back the cards
-// pop in on, tcPop one in at `at` and out from `leave`; tcFbm is value noise
 const float TC_AMP     = 0.5 * TRANS_AMP;
 const vec2  TC_AMP_OFF = vec2(0., 0.07);
 const vec2  TC_TAG_OFF = vec2(0., -0.125);
@@ -4343,13 +4020,6 @@ float tcFbm(vec2 p){
     }
     return s;
 }
-// --- iris: the old scene shrinks into an amp-shaped window -------------------
-// A transition, T_IRIS long. The amp starts IR_ZOOM times too big, held so
-// IR_ANCHOR (a point well inside the stroke) sits mid-screen, and shrinks
-// to TC_AMP over IR_SHRINK: the old scene shows only through it, black
-// round it. It fills with the brand gradient, the tagline pops in under it,
-// and from IR_GROW_AT the window opens on the new scene and grows until it
-// covers the screen. irWindow is the window's distance at zoom z.
 const float IR_ZOOM    = 60.;
 const vec2  IR_ANCHOR  = vec2(0.111, -0.353);
 const float IR_SHRINK  = 1.6;
@@ -4376,12 +4046,6 @@ vec3 iris(vec2 q, vec2 tp){
     vec3 col = mix(bgNoise(tp), win, inside);
     return tcCard(col, q, vec2(0.), 0., tcPop(ph, IR_SHRINK + 0.2, IR_GROW_AT - 0.75));
 }
-// --- ink: the amp drops into the old scene like ink into water ---------------
-// A transition, T_INK long. The amp falls onto the old scene and lands at
-// INK_DROP, then bleeds out as swirling deep-teal ink, its edge torn up by
-// noise, until the screen is ink (INK_SPREAD). The amp and the tagline
-// surface out of it, sink again, and from INK_CLEAR_AT a second noisy front
-// clears the ink from the middle outwards onto the new scene.
 const float INK_DROP     = 0.6;
 const float INK_SPREAD   = 2.;
 const float INK_CLEAR_AT = 4.9;
@@ -4426,12 +4090,6 @@ vec3 ink(vec2 q, vec2 tp){
     col += GRAD_TOP * 0.4 * smoothstep(0.04, 0., abs(f2)) * step(1e-4, r2) * (1. - u2);
     return col;
 }
-// --- typewriter: the tagline typed out, then selected and deleted ------------
-// A transition, T_TYPE long. The old scene fades to black (TY_FADE) and a
-// cursor types FLAP_TEXT one letter per TY_STEP from TY_AT, a small amp as
-// the last character, then blinks. At TY_SEL_AT the line is selected left
-// to right over TY_SEL, at TY_DEL_AT it is deleted, and the cursor blinks
-// alone while the new scene comes up behind it. TY_H is the text cell height.
 const float TY_FADE   = 0.4;
 const float TY_AT     = 0.6;
 const float TY_STEP   = 0.075;
@@ -4479,13 +4137,6 @@ vec3 typewriter(vec2 q, vec2 tp){
     if(blink) col = mix(col, vec3(0.95), S(bar));
     return col;
 }
-// --- peel: the old scene peeled off like a sticker ---------------------------
-// A transition, T_PEEL long, in three layers: the old scene on top, the amp
-// with the tagline under it, the new scene at the bottom. From PE_AT.x the
-// top layer is peeled from the bottom right corner, folding back flat along
-// a line sweeping to the far corner over PE_DUR, its pale back showing and
-// a soft shadow along the fold; from PE_AT.y the card is peeled the same
-// way from the bottom left.
 const vec2  PE_AT  = vec2(0.2, 4.6);
 const float PE_DUR = 1.7;
 const vec3  PE_BACK = vec3(0.80, 0.85, 0.86);
@@ -4515,13 +4166,6 @@ vec3 peel(vec2 q, vec2 tp){
     if(ph < PE_AT.y) return pePeel(q, gPrevCol, card, ph - PE_AT.x, true);
     return pePeel(q, card, gNextCol, ph - PE_AT.y, false);
 }
-// --- glitch: the old scene breaks up into the card and on into the new ------
-// A transition, T_GLITCH long. Over GL_OUT the old scene tears into
-// horizontal bands that flip one by one to the card (the amp and the
-// tagline, RGB-split and shoved sideways while it lasts), some bands
-// corrupted to posterized, channel-swapped colour and stray blocks; the
-// card holds with a twitch every so often, and over GL_IN it breaks the
-// same way into the new scene. The bands reroll GL_FPS times a second.
 const vec2  GL_OUT = vec2(0.2, 1.3);
 const vec2  GL_IN  = vec2(4.5, 5.8);
 const float GL_FPS = 24.;
@@ -4565,14 +4209,6 @@ vec3 glitch(vec2 q, vec2 tp){
     }
     return col;
 }
-// --- blinds: three-sided slats turning old scene -> card -> new scene --------
-// A transition, T_BLINDS long. The screen is cut into vertical slats
-// BL_W wide, each a triangular prism seen side on: one face the old scene,
-// the next the card (the amp and the tagline), the third the new scene. At
-// BL_AT.x and again at BL_AT.y the slats turn a third of the way round on
-// an ease-out-back over BL_TURN, in a sweep left to right (BL_SWEEP), each
-// face shaded by how far it faces away. The slats fade in out of the old
-// scene over BL_FADE and out into the new one over the last BL_FADE.
 const float BL_W     = 1. / 7.;
 const vec2  BL_AT    = vec2(0.6, 4.4);
 const float BL_FADE  = 0.5;
@@ -4606,13 +4242,6 @@ vec3 blinds(vec2 q, vec2 tp){
     col = mix(gPrevCol, col, smoothstep(0., BL_FADE, ph));
     return mix(col, gNextCol, smoothstep(T_BLINDS - BL_FADE, T_BLINDS, ph));
 }
-// --- stamp: the amp slammed onto the old scene -------------------------------
-// A transition, T_STAMP long. The amp drops onto the old scene from ST_DROP
-// times its size, its shadow tightening under it, and slams down at ST_HIT
-// with a shake and a soft shockwave running out from its edge (stWave);
-// the tagline stamps down the same way at ST_TAG. At ST_LIFT both lift off and fade, and where the
-// amp stood its imprint is a window onto the new scene, which opens out
-// (irWindow) until it covers the screen.
 const float ST_DROP = 2.6;
 const float ST_FALL = 0.45;
 const float ST_HIT  = 0.65;
@@ -4662,16 +4291,6 @@ vec3 stamp(vec2 q, vec2 tp){
     col += vec3(1.) * 0.15 * exp(-max(sh, 0.) * 12.) * step(0., sh) * (1. - smoothstep(0., 0.3, d0));
     return col;
 }
-// --- agents: shared engine for the scenes of small moving amps ---------------
-// Each such scene owns an AG_W x AG_H RGBA32F buffer pass that steps over its
-// own previous frame. Row 0 and row 1 hold up to AG_W agents (scene-defined,
-// usually pos.xy vel.xy and extra state), the AG_META texel the last step's
-// time (a gap of over AG_GAP, as when the scene was not live, starts the
-// scene afresh). Rows from AG_BIN0 are a screen grid of AG_CELL cells, AG_TEX
-// texels (AG_SLOTS agent slots, index + 1) per cell, listing the agents within
-// a reach of it as of the previous frame, so the main pass only draws those.
-// Rows from AG_FIELD0 are a free AG_FW x AG_FH screen field for scenes that
-// need one. Positions are in main-pass q units (height 1, centred).
 const int   AG_W      = 1024;
 const float AG_CELL   = 1. / 40.;
 const int   AG_GY     = 40;
@@ -4688,7 +4307,6 @@ const float AG_GAP    = 1.;
 
 vec4 agGet(sampler2D ch, int i, int row){ return texelFetch(ch, ivec2(i, row), 0); }
 
-// time step for this frame, 0 when starting afresh
 float agDt(sampler2D ch, out bool fresh){
     float last = texelFetch(ch, AG_META, 0).x;
     fresh = last <= 0. || iTime < last || iTime - last > AG_GAP;
@@ -4697,8 +4315,6 @@ float agDt(sampler2D ch, out bool fresh){
 
 ivec2 agCellOf(vec2 q, float asp){ return ivec2(floor((q + vec2(0.5 * asp, 0.5)) / AG_CELL)); }
 
-// the bin texel (bx, by) of the grid: agents 0..n-1 whose row-0 xy lies
-// within reach of the cell, four per texel
 vec4 agBin(sampler2D ch, int bx, int by, int n, float reach, float asp){
     int cx = bx / AG_TEX, skip = (bx % AG_TEX) * 4;
     if(cx >= AG_GX || by >= AG_GY) return vec4(0.);
@@ -4717,8 +4333,6 @@ vec4 agBin(sampler2D ch, int bx, int by, int n, float reach, float asp){
     return o;
 }
 
-// the AG_SLOTS agent slots of q's cell (index + 1, 0 empty), fetched only
-// as far as they are filled
 void agSlots(sampler2D ch, vec2 q, float asp, out vec4 s[AG_TEX]){
     ivec2 c = agCellOf(q, asp);
     bool out_ = c.x < 0 || c.y < 0 || c.x >= AG_GX || c.y >= AG_GY;
@@ -4728,7 +4342,6 @@ void agSlots(sampler2D ch, vec2 q, float asp, out vec4 s[AG_TEX]){
     }
 }
 
-// the field texel nearest q, bilinear
 vec4 agField(sampler2D ch, vec2 q, float asp){
     vec2 f = (q / vec2(asp, 1.) + 0.5) * vec2(AG_FW, AG_FH) - 0.5;
     ivec2 i = ivec2(floor(f));
@@ -4741,10 +4354,8 @@ vec4 agField(sampler2D ch, vec2 q, float asp){
     return mix(mix(a, b, w.x), mix(c, d, w.x), w.y);
 }
 
-// screen position of field texel (x, y)
 vec2 agFieldPos(int x, int y, float asp){ return ((vec2(x, y) + 0.5) / vec2(AG_FW, AG_FH) - 0.5) * vec2(asp, 1.); }
 
-// distance to an amp `size` tall at pos, its up axis along `up`
 float agAmp(vec2 q, vec2 pos, vec2 up, float size){
     vec2 d = q - pos;
     if(dot(d, d) > size * size) return size;
@@ -4759,18 +4370,10 @@ vec2 agLimit(vec2 v, float lo, float hi){
     return l < 1e-6 ? vec2(lo, 0.) : v / l * clamp(l, lo, hi);
 }
 
-// a steer back from beyond `margin` inside the screen edges
 vec2 agWalls(vec2 p, float asp, float margin){
     vec2 e = vec2(0.5 * asp, 0.5) - margin;
     return -sign(p) * max(abs(p) - e, 0.) / margin;
 }
-// --- fish: a school of small amps and a shark hunting it ---------------------
-// FI_N - 1 small amps school as boids (bufferFish) and scatter from the
-// predator, agent 0: a shark emoji (FI_BIG across, from sky.png, facing the
-// way it swims and pitching with it) that cruises toward the school and
-// lunges at the nearest fish it sees within FI_HUNT. Fish within FI_FEAR of
-// it flee at a burst of speed, through deep water lit from the surface
-// (fiWater).
 const int   FI_N     = 160;
 const float FI_SIZE  = 0.013;
 const float FI_BIG   = 0.1;
@@ -4835,8 +4438,6 @@ void fiStep(sampler2D ch, int i, float dt, bool fresh, float asp, out vec4 r0, o
     r0 = vec4(p + v * dt, v);
 }
 
-// deep water: brighter towards the surface, shafts of light slanting down
-// from it (FI_RAY_TILT) and swaying, and motes drifting in the light
 vec3 fiWater(vec2 q, vec2 tp){
     float depth = 0.5 - q.y;
     vec3 col = mix(GRAD_BOT * 0.32, GRAD_BOT * 0.025, smoothstep(0., 1., depth)) * (0.85 + 0.3 * tcFbm(q * 3. + iTime * 0.02));
@@ -4888,30 +4489,6 @@ vec3 fish(vec2 q, vec2 tp){
     }
     return col;
 }
-// --- map: the traffic scene on real road networks -----------------------------
-// The traffic scene drives map u_traffic_map from maps.png in
-// iChannel20 (gen_maps.py: OpenStreetMap roads baked into a lane graph; see
-// there for the layout, read here as 24-bit words). Cars (bufferTraffic;
-// row 0: position, speed, heading; row 1: edge, distance along it, the
-// edge after it, time stopped) follow their lane, keep MP_GAP car lengths
-// behind the car ahead (on their edge or the next two), slow for the
-// curves of the connectors through junctions, and at a give-way connector
-// wait at the end of their lane while any car with right of way is inside a
-// conflicting connector or about to take one: within MP_LOOK and either
-// MP_CLOSE metres or MP_ACCEPT seconds away at its speed (gap acceptance:
-// a slow or queued main road still lets the ramp in; a car below MP_CRAWL
-// is not coming at all). A car stopped
-// (below MP_CRAWL, creeping counts) for MP_PATIENCE stops waiting. At each junction a car picks a random
-// turn (the whole simulation runs MP_TIME times real time). Roads are
-// drawn layer by layer (OSM layer + MP_GROUND, from the bridge / tunnel
-// tags): decks MP_DECK metres up per layer, lighter, with parapets,
-// casting shadows along MP_SHADOW on what is under them; cars under a deck
-// are hidden, cars on one are a touch bigger (by height: a car hides only
-// under a surface well above it, so it never blinks crossing joints).
-// Tunnels show faintly. A car that leaves the map waits off it (MP_AWAY)
-// for a gate at the edge of the screen to clear and comes in there.
-// The map sets how many cars drive (by its lane length); the rest stay
-// parked off it.
 const int   MP_W        = 1024;
 const int   MP_N        = 1023;
 const float MP_LABEL    = 0.03;
@@ -5010,7 +4587,6 @@ int mpWord(int i){
 
 float mpFx(int i){ return float(mpWord(i)) / 16777216. * 8. - 4.; }
 
-// the map's header, read once per pixel / agent
 int gMpBase, gMpLanes, gMpEdge, gMpPts, gMpSucc, gMpGive, gMpEntry, gMpEntries, gMpCars;
 float gMpCar, gMpU;
 
@@ -5038,11 +4614,6 @@ int mpE(int e, int k){ return mpWord(gMpEdge + MP_EDGE_WORDS * e + k); }
 
 float mpLen(int e){ return mpFx(gMpEdge + MP_EDGE_WORDS * e + 2); }
 
-// traffic lights (gen_maps: an edge's lights + 1, bits 0-15 the junction's
-// lights, 16 the phase): the two phases take turns on the simulation
-// clock, each green as long as gen_maps gave it (by the traffic coming in
-// on it), amber MP_SIG_AMBER, then red for both for MP_SIG_CLEAR, every
-// junction at its own offset; 0 green, 1 amber, 2 red, -1 no light
 int mpLight(int sig){
     if(sig <= 0) return -1;
     int g = (sig - 1) & 65535, ph = (sig - 1) >> 16;
@@ -5061,7 +4632,6 @@ float mpOff(int e, bool far){ return mpFx(gMpEdge + MP_EDGE_WORDS * e + (far ? 1
 
 vec3 mpPoint(int k){ return vec3(mpFx(gMpPts + 3 * k), mpFx(gMpPts + 3 * k + 1), mpFx(gMpPts + 3 * k + 2) * 4.); }
 
-// a car's heading and height (deck levels) share row 0's w
 float mpPack(float heading, float h){ return heading + 8. * floor(h * 32. + 0.5); }
 float mpHeight(float w){ return floor((w + 4.) / 8.) / 32.; }
 float mpHeading(float w){ return w - 8. * floor((w + 4.) / 8.); }
@@ -5074,11 +4644,8 @@ int mpSucc(int e, float pick){
 
 int mpLanes(int e, bool far){ return max(mpE(e, 7) >> (far ? 20 : 16) & 15, 1); }
 
-// the lane a connector comes out of (-1 for a lane)
 int mpPred(int e){ return mpE(e, 13) - 1; }
 
-// the connector out of e starting nearest lat (ring: 1 only those going
-// on round, 0 only those leaving it, else any)
 int mpNearest(int e, float lat, int ring){
     int n = mpE(e, 4), st = gMpSucc + mpE(e, 3), best = -1;
     float bd = 1e9;
@@ -5092,17 +4659,10 @@ int mpNearest(int e, float lat, int ring){
     return best;
 }
 
-// on a ring of MP_RING_LANES lanes or more a car knows which exit it takes (on a
-// narrower ring it picks at each junction as anywhere else): k, counted
-// from where it is, kept with its next edge (nx + MP_NX_SPAN * k). It
-// drives in the k-th lane from the outside (as far as there are lanes),
-// moves out one lane each exit it passes, and takes the road off at k == 1
 const float MP_NX_SPAN = 16384.;
 const int MP_RING_LANES = 3;
 bool mpRing(int e){ return (mpE(e, 7) & 2) != 0; }
 
-// top speed on e: MP_SPEEDUP of its baked one, but a ring keeps its own
-// (already slow), as does a connector onto it, so cars join at its pace
 float mpSpeedOf(int e){ return float(mpE(e, 7) >> 8 & 255) * 0.001; }
 float mpSpeed(int e){
     if(mpRing(e)) return mpSpeedOf(e);
@@ -5114,7 +4674,6 @@ int mpNx(float z){ return z < -0.5 ? -1 : int(mod(z + 0.5, MP_NX_SPAN)); }
 float mpExitsLeft(float z){ return z < -0.5 ? 0. : floor((z + 0.5) / MP_NX_SPAN); }
 float mpPackNx(int nx, float k){ return nx < 0 ? -1. : float(nx) + MP_NX_SPAN * k; }
 
-// whether ring lane e has a road off it, and the ring edge after it
 bool mpRingExit(int e, out int on){
     int n = mpE(e, 4), st = gMpSucc + mpE(e, 3);
     bool off = false;
@@ -5127,8 +4686,6 @@ bool mpRingExit(int e, out int on){
     return off && (mpE(e, 7) & 1) == 0;
 }
 
-// the exit a car joining the ring at e takes: any but the one back the way
-// it came (the roads off it once round)
 float mpPickExit(int i, int e){
     int exits = 0, x = e, on;
     for(int j = 0; j < 64; j++){
@@ -5141,7 +4698,6 @@ float mpPickExit(int i, int e){
     return 1. + floor(random(vec2(i, iTime * 0.37)) * float(max(exits - 1, 1)));
 }
 
-// where on ring edge e at s a car with k exits to go drives
 float mpRingLat(int e, float s, float k){
     float f = clamp(s / max(mpLen(e), 1e-6), 0., 1.);
     float n = mix(float(mpLanes(e, false)), float(mpLanes(e, true)), f);
@@ -5150,9 +4706,6 @@ float mpRingLat(int e, float s, float k){
     return ((mpWord(gMpBase + 21) & 1) == 1 ? -1. : 1.) * (0.5 * w - (d + 0.5) * w / n);
 }
 
-// how backed up each edge is (counted in the traffic buffer from row
-// MP_CONG_ROW, AG_W edges a row): its stopped cars, and whether one is
-// stopped within MP_CONG_NEAR cars of its start (full to the junction)
 vec4 mpCong(sampler2D ch, int e){ return texelFetch(ch, ivec2(e % AG_W, MP_CONG_ROW + e / AG_W), 0); }
 
 vec4 mpCongest(sampler2D ch, int e){
@@ -5167,26 +4720,18 @@ vec4 mpCongest(sampler2D ch, int e){
     return vec4(stopped, full, 0., 0.);
 }
 
-// a turn's share: its flow weight, less for every car stopped on it and the
-// road it leads to, next to nothing (MP_FULL) where that road is full
 float mpRoom(sampler2D ch, int c){
     int r = (mpE(c, 7) & 1) == 1 ? mpSucc(c, 0.) : c;
     vec4 a = mpCong(ch, c), b = mpCong(ch, r);
     return (b.y > 0.5 ? MP_FULL : 1.) / (1. + MP_CONG * (a.x + b.x));
 }
 
-// what row MP_CAR_ROW keeps of car i: the edge it came onto the map by (or
-// first stood on), when, and the edge it was on last frame
 vec4 mpCarMem(sampler2D ch, int i){ return texelFetch(ch, ivec2(i, MP_CAR_ROW), 0); }
 
-// metres from the start of e to the nearest way off the map
 float mpAway(int e){ return float(mpWord(gMpBase + mpWord(gMpBase + 45) + e)); }
 
-// how much a car that has roamed past MP_ROAM wants to leave (0 to 1)
 float mpHome(sampler2D ch, int i){ return clamp((iTime - mpCarMem(ch, i).y - MP_ROAM) / MP_ROAM_RAMP, 0., 1.); }
 
-// the edge after e at random, by flow and by how backed up each way is,
-// and, as much as home, against ways that lead further from leaving
 float mpTurnWeight(sampler2D ch, int e, int c, float home){
     float extra = max(mpAway(c) - mpAway(e) + mpLen(e) / gMpU, 0.);
     return mpRoom(ch, c) * exp(-home * extra / MP_HOME_M);
@@ -5209,7 +4754,6 @@ int mpPickTurn(sampler2D ch, int e, float pick, float home){
     return mpWord(st + min(n, 64) - 1);
 }
 
-// the freest connector out of e (-1 if none)
 int mpFreest(sampler2D ch, int e, out float room){
     int n = mpE(e, 4), st = gMpSucc + mpE(e, 3), best = -1;
     room = 0.;
@@ -5223,8 +4767,6 @@ int mpFreest(sampler2D ch, int e, out float room){
     return best;
 }
 
-// the edge after e for a car with k exits to go; one heading onto a ring
-// picks its exit now, and the lane onto the ring that leads to its lane
 int mpChoose(sampler2D ch, int i, int e, float pick, float home, inout float k){
     int on;
     int c = mpPickTurn(ch, e, pick, home), r = c >= 0 && (mpE(c, 7) & 1) == 1 ? mpSucc(c, 0.) : -1;
@@ -5259,7 +4801,6 @@ int mpChoose(sampler2D ch, int i, int e, float pick, float home, inout float k){
     return on;
 }
 
-// position and direction at distance s along edge e
 void mpAt(int e, float s, out vec2 pos, out vec2 dir, out float h){
     int ps = mpE(e, 0), pc = mpE(e, 1);
     vec3 a = mpPoint(ps);
@@ -5283,19 +4824,6 @@ void mpAt(int e, float s, out vec2 pos, out vec2 dir, out float h){
     }
 }
 
-// lanes: a car keeps one place across the road (mpPick), its lane on an
-// edge of n lanes floor(pick * n); edges are whole carriageways (lanes
-// share out its width), so a car's place is offset from the centre line
-// into its lane, a connector moving it across from its lane at one end to
-// its lane at the other. A car drifts toward its place at no more than
-// MP_SHIFT sideways per distance driven, and turns toward the road's
-// heading at MP_STEER but no faster than a car of MP_TURN_R turning
-// circle could at its speed, so it never jumps, snaps or spins. Besides
-// the cars ahead in its lane, any car within MP_BODY car lengths of its
-// path and MP_SEE ahead (not oncoming, and at its height: not on a deck
-// above or a road beneath) holds it back too, so cars never
-// drive through each other; one stuck for MP_PATIENCE only still minds
-// cars going its way
 float mpPick(int i){ return random(vec2(float(i), 4.2)); }
 
 int mpLaneOf(float pick, int e){ return int(pick * float(mpLanes(e, true))); }
@@ -5308,17 +4836,12 @@ float mpLat(int i, int e, float s){
     return mix(a, b, clamp(s / max(mpLen(e), 1e-6), 0., 1.));
 }
 
-// the connector out of e whose start lanes take in lat (nx if its do)
 int mpBranchAt(int e, float lat, int nx){
     if(abs(lat - mpOff(nx, false)) <= 0.5 * mpFx(gMpEdge + MP_EDGE_WORDS * nx + 8)) return nx;
     int best = mpNearest(e, lat, -1);
     return best < 0 ? nx : best;
 }
 
-// row 0 for car i at s along e
-// row 0 for a car at s along e, lat across from the centre line (square
-// to the car's own heading, which turns toward the road's by follow, 1 at
-// once, so kinks where pieces join never throw it sideways)
 vec4 mpPlace(int e, float s, float v, float lat, float heading, float follow, float maxTurn){
     vec2 p, d;
     float h;
@@ -5329,13 +4852,10 @@ vec4 mpPlace(int e, float s, float v, float lat, float heading, float follow, fl
     return vec4(p + vec2(sin(hd), -cos(hd)) * lat, v, mpPack(hd, h));
 }
 
-// row 1's w holds both how long a car has been stopped and where across
-// the road it is (decimetres)
 float mpPackWait(float wait, float lat){ return (floor(clamp(lat / gMpU * 10., -900., 900.) + 0.5) + 1000.) * 256. + min(wait, 255.); }
 float mpWait(float w){ return w - 256. * floor(w / 256.); }
 float mpLatOf(float w){ return (floor(w / 256.) - 1000.) * 0.1 * gMpU; }
 
-// which lane of e a car lat across from its centre line at s is in
 int mpLaneAt(int e, float s, float lat){
     float f = clamp(s / max(mpLen(e), 1e-6), 0., 1.);
     float n = f < 0.5 ? float(mpLanes(e, false)) : float(mpLanes(e, true));
@@ -5343,17 +4863,8 @@ int mpLaneAt(int e, float s, float lat){
     return int(clamp(floor((lat / max(w, 1e-6) + 0.5) * n), 0., n - 1.));
 }
 
-// off the screen (by MP_OFF): where cars appear and vanish, and where one
-// stopped twice MP_PATIENCE gives up and enters again, so a jam nobody
-// sees never holds cars back
 bool mpOffscreen(vec2 p){ return abs(p.x) > 0.5 * u_aspect + MP_OFF || abs(p.y) > 0.5 + MP_OFF; }
 
-// the screen's gates (rows from MP_GATE_ROW, AG_W edges a row): where edge e
-// first comes in across the edge of the screen, the place on it
-// MP_GATE_BACK short of that (-1 if it never does; the start of a lane
-// nothing leads into that starts on it), its lanes times its baked spawn
-// weight, and how many cars on the map came in by it; worked
-// out once, the count every frame
 vec4 mpGate(sampler2D ch, int e){ return texelFetch(ch, ivec2(e % AG_W, MP_GATE_ROW + e / AG_W), 0); }
 
 bool mpInView(vec2 p){ return abs(p.x) < 0.5 * u_aspect + MP_OFF && abs(p.y) < 0.5 + MP_OFF; }
@@ -5389,11 +4900,6 @@ vec4 mpGateRow(sampler2D ch, int e){
     return g;
 }
 
-// on a map whose roads all lie on the screen (header 21 bit 1, the map's
-// scatter) a car comes in anywhere on them instead of at a gate: on a lane
-// of the spawn list at random, on the screen, once no car is within
-// MP_GATE_GAP cars of it there; one car in MP_SCATTER_EVERY a frame tries, so
-// cars placed in one frame (which cannot see each other) are few
 void mpScatter(sampler2D ch, int i, out vec4 r0, out vec4 r1){
     r0 = vec4(MP_AWAY, MP_AWAY, 0., 0.);
     r1 = vec4(-1., 0., -1., 0.);
@@ -5416,10 +4922,6 @@ void mpScatter(sampler2D ch, int i, out vec4 r0, out vec4 r1){
     r1 = vec4(float(e), s, mpPackNx(nx, ex), mpPackWait(0., lat));
 }
 
-// a car that left the map (or the screen) waits off it (edge -1) for a
-// gate with fewer of the cars on the map that came in by it than its share
-// (by lanes): it takes one of those at random, by lanes, once the car before
-// it there is MP_GATE_GAP cars on
 void mpEnter(sampler2D ch, int i, out vec4 r0, out vec4 r1){
     if((mpWord(gMpBase + 21) & 2) != 0){ mpScatter(ch, i, r0, r1); return; }
     r0 = vec4(MP_AWAY, MP_AWAY, 0., 0.);
@@ -5459,7 +4961,6 @@ void mpEnter(sampler2D ch, int i, out vec4 r0, out vec4 r1){
     r1 = vec4(float(e), s, mpPackNx(nx, ex), mpPackWait(0., lat));
 }
 
-// whether b is a, or one or two edges on from it
 bool mpFollows(int a, int b){
     if(a == b) return true;
     int n = mpE(a, 4), st = gMpSucc + mpE(a, 3);
@@ -5476,9 +4977,6 @@ bool mpFollows(int a, int b){
     return false;
 }
 
-// row MP_CAR_ROW for car i, a frame behind its step: a car on an edge it
-// could not have driven to from last frame's came onto the map there now;
-// w is set once it has been on the screen
 vec4 mpRemember(sampler2D ch, int i, bool fresh){
     if(fresh || i >= gMpCars) return vec4(-1., iTime, -1., 0.);
     vec4 m = mpCarMem(ch, i);
@@ -5489,8 +4987,6 @@ vec4 mpRemember(sampler2D ch, int i, bool fresh){
     return came ? vec4(e, iTime, e, seen) : vec4(m.xy, e, max(m.w, seen));
 }
 
-// what holds car i back: the nearest car ahead in its lane (on its edge or
-// the next two), the nearest car in its path, and whether it must give way
 void mpSense(sampler2D ch, int i, vec4 s0, vec4 s1, out float laneGap, out float nearGap, out bool yield){
     int e = int(s1.x + 0.5), nx = mpNx(s1.z);
     float s = s1.y, v = s0.z, wait = mpWait(s1.w), lat = mpLatOf(s1.w);
@@ -5513,13 +5009,9 @@ void mpSense(sampler2D ch, int i, vec4 s0, vec4 s1, out float laneGap, out float
     float hd = mpHeading(s0.w);
     vec2 fw = vec2(cos(hd), sin(hd));
     bool stuck = wait > MP_PATIENCE;
-    // the lane this car merges into and how far it has to go to its start
     bool onConn = (mpE(e, 7) & 1) == 1, nxConn = nx >= 0 && (mpE(nx, 7) & 1) == 1;
     int tgt = onConn ? nx : nxConn ? mpSucc(nx, 0.) : -1;
     float toTgt = onConn ? left : left + Ln;
-    // nothing it minds lies further than MP_REACH metres off (along the
-    // road is never shorter than straight), so cars beyond it are passed over
-    // before anything else is read of them
     float reach = MP_REACH * gMpU;
     for(int j = 0; j < MP_N; j++){
         if(j >= gMpCars) break;
@@ -5532,36 +5024,24 @@ void mpSense(sampler2D ch, int i, vec4 s0, vec4 s1, out float laneGap, out float
         int oe = int(o.x + 0.5);
         float ahead = dot(rel, fw), side = abs(dot(rel, vec2(-fw.y, fw.x)));
         bool level = abs(mpHeight(op.w) - mpHeight(s0.w)) < 0.5;
-        // two cars on top of each other: the one behind waits (on a tie, or
-        // when each has the other ahead as where two roads meet, the higher
-        // index), so they part
         if(level && dot(rel, rel) < 0.25 * gMpCar * gMpCar){
             float oh = mpHeading(op.w);
             bool mutual = ahead > 1e-6 && dot(-rel, vec2(cos(oh), sin(oh))) > 1e-6;
             if(mutual ? j < i : ahead > 1e-6 || ahead > -1e-6 && j < i) nearGap = 0.;
         }
-        // a car known to be in another lane (of this road, the next ones,
-        // or the one both are about to take) is never in the way
         int ol = oe == e || oe == nx || oe == nn ? mpLaneAt(oe, o.y, mpLatOf(o.w)) : -1;
         int on = mpNx(o.z);
-        // nor one on (or about to take) another lane's connector out of the
-        // same road, or one into another lane of the same road from another
-        // lane
         int mc = onConn ? e : nxConn ? nx : -1;
         int oc = (mpE(oe, 7) & 1) == 1 ? oe : on >= 0 && (mpE(on, 7) & 1) == 1 ? on : -1;
         bool sameIn = mc >= 0 && oc >= 0 && mc != oc && mpPred(mc) == mpPred(oc);
         bool sameOut = mc >= 0 && oc >= 0 && mc != oc && mpSucc(mc, 0.) == mpSucc(oc, 0.);
         bool intoLane = sameOut && abs(mpOff(mc, true) - mpOff(oc, true)) < 1e-4;
-        // two cars on one road making for the same lane past the junction
-        // queue as one lane already (so they reach it one by one)
         bool oNx = on >= 0 && (mpE(on, 7) & 1) == 1;
         bool sameLane = oe == e && nxConn && oNx && mpSucc(on, 0.) == mpSucc(nx, 0.) && abs(mpOff(on, true) - mpOff(nx, true)) < 1e-4;
         bool apart = oe == e && ol != le && !sameLane || oe == nx && ol != lx || oe == nn && ol != ln
                   || nx >= 0 && on == nx && oe != e && mpLaneAt(nx, 0., mpLatOf(o.w) + mpOff(oe, true) - mpOff(nx, false)) != lx
                   || sameIn && abs(mpOff(mc, false) - mpOff(oc, false)) > 1e-4 && !intoLane
                   || sameOut && !intoLane && !(sameIn && abs(mpOff(mc, false) - mpOff(oc, false)) < 1e-4);
-        // two cars about to merge into one lane from different roads: the
-        // one further from the merge follows the nearer one (a zipper)
         bool oConn = (mpE(oe, 7) & 1) == 1, oNxConn = on >= 0 && (mpE(on, 7) & 1) == 1;
         int otgt = oConn ? on : oNxConn ? mpSucc(on, 0.) : -1;
         bool partner = tgt >= 0 && otgt == tgt && oe != e && (on != nx || onConn && oConn) && level && (mc < 0 || oc < 0 || intoLane);
@@ -5572,9 +5052,6 @@ void mpSense(sampler2D ch, int i, vec4 s0, vec4 s1, out float laneGap, out float
         if(!apart && !partner && ahead > 0. && ahead < MP_SEE * gMpCar && side < MP_BODY * gMpCar && level){
             float oh = mpHeading(op.w);
             vec2 ofw = vec2(cos(oh), sin(oh));
-            // two cars each seeing the other in front (lanes merging): the
-            // lower index goes first; one stuck past its patience minds only
-            // cars that are moving
             bool mutual = dot(-rel, ofw) > 0. && abs(dot(rel, vec2(-ofw.y, ofw.x))) < MP_BODY * gMpCar;
             bool still = op.z < MP_CRAWL * gMpU;
             if(dot(ofw, fw) > (stuck ? 0.7 : -0.3) && !(mutual && j > i) && !(stuck && still)) nearGap = min(nearGap, ahead);
@@ -5582,8 +5059,6 @@ void mpSense(sampler2D ch, int i, vec4 s0, vec4 s1, out float laneGap, out float
         if(oe == e && (o.y > s || (o.y == s && j < i)) && (ol == le || sameLane)) laneGap = min(laneGap, o.y - s);
         else if(oe == nx && ol == lx) laneGap = min(laneGap, left + o.y);
         else if(oe == nn && ol == ln) laneGap = min(laneGap, left + Ln + o.y);
-        // courtesy at a merge: one waiting at its line to give way into the
-        // connector this car is about to take is let in
         if(!yield && nx >= 0 && on >= 0 && left < MP_APPROACH * gMpU && wait < MP_PATIENCE && mpWait(o.w) > MP_COURTESY
            && op.z < MP_CRAWL * gMpU && mpLen(oe) - o.y < 2. * gMpCar){
             int g0 = mpE(on, 5), gn = min(mpE(on, 6), MP_MAX_GIVE);
@@ -5592,9 +5067,6 @@ void mpSense(sampler2D ch, int i, vec4 s0, vec4 s1, out float laneGap, out float
                 if(mpWord(gMpGive + g0 + k) == nx){ yield = true; break; }
             }
         }
-        // giving way (to a car within MP_LOOK on a connector it gives way to)
-        // into the road it joins, only to a car that ends up in
-        // the same lane of it
         if(ng > 0 && !yield){
             for(int k = 0; k < MP_MAX_GIVE; k++){
                 if(k >= ng) break;
@@ -5608,12 +5080,9 @@ void mpSense(sampler2D ch, int i, vec4 s0, vec4 s1, out float laneGap, out float
             }
         }
     }
-    // stopped for twice its patience a car minds only its lane: whatever
-    // standoff held it, it drives out of it
     if(wait > 2. * MP_PATIENCE) nearGap = 1e9;
 }
 
-// whether a car at s on e has another in the lane of e at lat beside it
 bool mpBeside(sampler2D ch, int i, int e, float s, float lat){
     int want = mpLaneAt(e, s, lat);
     for(int j = 0; j < MP_N; j++){
@@ -5626,12 +5095,6 @@ bool mpBeside(sampler2D ch, int i, int e, float s, float lat){
     return false;
 }
 
-// on a big ring a car makes for the lane for the exits it has left (k): of
-// its own lane and the two beside it it takes the one with the most room
-// ahead (cars on the ring up to MP_RING_SEE cars on, sorted into lanes by
-// how far across they are), a lane nearer that lane counting
-// 1.5 MP_RING_FREER cars more and staying put MP_RING_FREER, where there is
-// room beside; for its own exit (k 1) always the outer lane
 float mpRingTarget(sampler2D ch, int i, int e, float s, float lat, float k, vec2 pos, float hd){
     float want = mpRingLat(e, s, k);
     if(k < 1.5) return want;
@@ -5666,13 +5129,8 @@ float mpRingTarget(sampler2D ch, int i, int e, float s, float lat, float k, vec2
     return best != cur && mpBeside(ch, i, e, s, to) ? lat : to;
 }
 
-// how far round a screen cell the bins list cars: as far as one is drawn
-// (its headlights, on the highest deck) and drives between two rescans of
-// that cell (MP_BIN_MOVE metres)
 float mpBinReach(){ return 1.8 * max(gMpCar * MP_CAR_DRAW, 0.008) * (1. + 0.08 * MP_LIFT_TOP) + MP_BIN_MOVE * gMpU; }
 
-// row MP_SENSE_ROW for car i: what holds it back (mpSense), worked out once a
-// frame for both its rows to read the next (a frame late)
 vec4 mpSensed(sampler2D ch, int i, bool fresh){
     vec4 s0 = agGet(ch, i, 0), s1 = agGet(ch, i, 1);
     if(fresh || i >= gMpCars || s1.x < -0.5) return vec4(1e9, 1e9, 0., 0.);
@@ -5721,9 +5179,6 @@ void mpStep(sampler2D ch, int i, float dt, bool fresh, out vec4 r0, out vec4 r1)
         nx = mpChoose(ch, i, e, random(vec2(float(i) + floor(iTime * 7.), float(e) * 0.37)), mpHome(ch, i), exits);
     }
     s = min(s, L);
-    // a car near a junction making for a connector whose road is backed up
-    // takes a clearly freer one out of the same road, changing lanes for it
-    // (even late, even from a standstill) where there is room beside
     bool shift = false;
     if(nx >= 0 && !mpRing(e) && (mpE(nx, 7) & 1) == 1 && L - s < MP_LANE_CHOOSE * gMpU){
         float room;
@@ -5734,13 +5189,7 @@ void mpStep(sampler2D ch, int i, float dt, bool fresh, out vec4 r0, out vec4 r1)
         float ownRoom = mpRoom(ch, own);
         shift = own != nx && ownRoom < 2. * MP_FULL && mpRoom(ch, nx) > 2. * ownRoom;
     }
-    // before a junction a car moves into the lane that feeds the connector
-    // it takes (a split's own lanes, an exit's side) over MP_LANE_CHOOSE;
-    // over the last MP_LANE_LOCK it keeps its lane, and if that lane feeds
-    // another branch it takes that one instead
     float target = mpLat(i, e, s), step = MP_SHIFT * v * dt;
-    // and over the first MP_LANE_LOCK after a junction it keeps it too, as
-    // far as the road it is on has lanes there
     if((mpE(e, 7) & 1) == 0 && (mpE(e, 12) >> 20 & 1) == 0 && s < MP_LANE_LOCK * gMpU) target = lat;
     if(shift){
         target = mpBeside(ch, i, e, s, mpOff(nx, false)) ? lat : mpOff(nx, false);
@@ -5755,8 +5204,6 @@ void mpStep(sampler2D ch, int i, float dt, bool fresh, out vec4 r0, out vec4 r1)
             nx = mpBranchAt(e, lat, nx);
         }
     }
-    // and an exit whose road is backed up to the ring it passes, going
-    // round again to take the next one
     int again;
     if(mpRing(e) && nx >= 0 && !mpRing(nx) && mpRingExit(e, again) && again >= 0 && L - s < MP_LANE_CHOOSE * gMpU){
         int after = mpSucc(nx, 0.);
@@ -5782,14 +5229,11 @@ void mpStep(sampler2D ch, int i, float dt, bool fresh, out vec4 r0, out vec4 r1)
     r0 = mpPlace(e, s, v, lat, mpHeading(s0.w), 1. - exp(-dt * MP_STEER), (v / (MP_TURN_R * gMpU) + 0.3) * dt);
     r1 = vec4(float(e), s, mpPackNx(nx, exits), mpPackWait(wait, lat));
     float hd = mpHeading(r0.w);
-    // off the screen a car is no use: one that has been on it goes at once,
-    // one still coming in after MP_COMING
     vec4 mem = mpCarMem(ch, i);
     bool known = mem.z > -0.5 && mpFollows(int(mem.z + 0.5), e);
     if(mpOffscreen(r0.xy) && (dot(r0.xy, vec2(cos(hd), sin(hd))) > 0. || known && (mem.w > 0.5 || iTime - mem.y > MP_COMING))) mpEnter(ch, i, r0, r1);
 }
 
-// signed distance from p to a footprint (corners v[0..n), negative inside)
 float mpPoly(vec2 v[MP_BLD_MAX_V], int n, vec2 p){
     vec2 a = v[n - 1];
     float d = 1e9;
@@ -5805,13 +5249,6 @@ float mpPoly(vec2 v[MP_BLD_MAX_V], int n, vec2 p){
     return (inside ? -1. : 1.) * sqrt(d);
 }
 
-// the buildings at q: how much shadow they cast on the ground there, and
-// their walls and roofs (grey, lit window, -, coverage) to lay over the
-// rest. A
-// building of height h (screen units) rises MP_BLD_VIEW * h up the screen,
-// its walls the footprint swept up there (MP_BLD_WALL samples), lit
-// windows at random; its shadow falls MP_BLD_SUN * h along MP_SHADOW.
-// Footprints in front (lower on screen) cover those behind.
 vec4 mpBuildings(vec2 q, int ci, out float shade){
     shade = 0.;
     vec4 o = vec4(0.);
@@ -5860,11 +5297,6 @@ vec4 mpBuildings(vec2 q, int ci, out float shade){
     return o;
 }
 
-// the map's static layer, baked once per map into bufferMapStatic: r the
-// ground and roads (grey) + 2 * how green there, + 32 * how much water
-// and + 512 * how much parked car (all in 15ths), g the height of the top
-// surface / 4 + 4 * the parked car's shade (15ths), b the
-// buildings' grey (+ 2 on a lit window), a their coverage
 float mpPolyG(vec2 v[MP_GREEN_MAX_V], int n, vec2 p){
     vec2 a = v[n - 1];
     float d = 1e9;
@@ -5880,14 +5312,6 @@ float mpPolyG(vec2 v[MP_GREEN_MAX_V], int n, vec2 p){
     return (inside ? -1. : 1.) * sqrt(d);
 }
 
-// green areas at q (gen_maps GREEN: lawns, parks, woods): how green, and
-// the ground there as grey (water first, then grass texture, then tree
-// crowns lit from the top left, overhanging banks, their shadows along
-// MP_SHADOW). Trees stand on a jittered grid,
-// sparse in parks and dense in woods; one is kept if its trunk is inside
-// the nearest green area, and its crown may overhang the edge. The crowns
-// and their shadows come back apart (crown: coverage, grey; shadow) so
-// they can go over the footpaths
 float mpGreen(vec2 q, int ci, inout float grey, inout float water, out vec2 crown, out float shadow){
     int n = mpWord(ci + 1), st = gMpBase + mpWord(gMpBase + 32) + mpWord(ci);
     int tg = gMpBase + mpWord(gMpBase + 29), tv = gMpBase + mpWord(gMpBase + 30);
@@ -5940,9 +5364,6 @@ float mpGreen(vec2 q, int ci, inout float grey, inout float water, out vec2 crow
     return g;
 }
 
-// parked cars at q (gen_maps parked): amps in their bays, each its own
-// shade of the car colours (shade out), with a small shadow; returns how
-// much of q they cover
 float mpParked(vec2 q, int ci, inout vec3 col, out float shade){
     int n = mpWord(ci + 1), st = gMpBase + mpWord(gMpBase + 36) + mpWord(ci);
     int tb = gMpBase + mpWord(gMpBase + 34);
@@ -5962,7 +5383,6 @@ float mpParked(vec2 q, int ci, inout vec3 col, out float shade){
     return cov;
 }
 
-// signed distance from p to triangle abc (negative inside)
 float mpTri(vec2 p, vec2 a, vec2 b, vec2 c){
     vec2 e0 = b - a, e1 = c - b, e2 = a - c, v0 = p - a, v1 = p - b, v2 = p - c;
     vec2 p0 = v0 - e0 * clamp(dot(v0, e0) / dot(e0, e0), 0., 1.);
@@ -5974,7 +5394,6 @@ float mpTri(vec2 p, vec2 a, vec2 b, vec2 c){
     return -sqrt(d.x) * sign(d.y);
 }
 
-// the ground's height at q (screen units), across the terrain grid
 float mpTerrain(vec2 q){
     int nx = mpWord(gMpBase + 12), ny = mpWord(gMpBase + 13);
     vec2 g = clamp((q - vec2(mpFx(gMpBase + 14), mpFx(gMpBase + 15))) / mpFx(gMpBase + 16), vec2(0.), vec2(nx, ny) - 0.001);
@@ -5984,9 +5403,6 @@ float mpTerrain(vec2 q){
     return mix(mix(mpFx(t), mpFx(t + 1), f.x), mix(mpFx(t + nx + 1), mpFx(t + nx + 2), f.x), f.y);
 }
 
-// hillshade: the ground lit from the sun (against MP_SHADOW), its slopes
-// MP_HILL_EXAG times as steep, 1 on the flat; worked out at the corners of
-// the terrain grid (from their neighbours' heights) and blended across it
 float mpHillAt(int t0, int nx, int ny, int x, int y, float cs){
     x = clamp(x, 1, nx - 1); y = clamp(y, 1, ny - 1);
     int t = t0 + y * (nx + 1) + x;
@@ -6005,10 +5421,6 @@ float mpHill(vec2 q){
                mix(mpHillAt(t0, nx, ny, c.x, c.y + 1, cs), mpHillAt(t0, nx, ny, c.x + 1, c.y + 1, cs), f.x), f.y);
 }
 
-// the terrain stands up the screen as buildings do (MP_BLD_VIEW of its
-// height, MP_TERRAIN_EXAG times as high): the ground a pixel shows is the
-// one nearest the viewer (lowest on the screen) whose lifted place is it,
-// found by marching up from MP_TERRAIN_LMAX below and halving in on it
 vec2 mpGround(vec2 q, out float lift){
     float k = MP_BLD_VIEW * MP_TERRAIN_EXAG, lo = q.y - MP_TERRAIN_LMAX, dy = MP_TERRAIN_LMAX / float(MP_TERRAIN_STEPS);
     float y0 = lo, y1 = q.y;
@@ -6095,8 +5507,6 @@ vec4 mpStatic(vec2 q){
             ts = clamp(dot(qs - a, ab) / ab2, 0., 1.);
             bare = min(bare, length(qs - a - ab * ts) - hw);
         }
-        // decks shade the surfaces of the layers under them by how far
-        // above those surfaces (where they are here) they stand
         for(int k = 0; k < MP_SEG_CELL; k++){
             if(k >= n) break;
             int o = seg + 9 * mpWord(st + k);
@@ -6124,8 +5534,6 @@ vec4 mpStatic(vec2 q){
             }
         }
     }
-    // ground, then each layer up: a layer's surface in the shadow of the
-    // decks above it, bridge decks lighter with parapets, tunnels faint
     float topH = 0.;
     float green = 0., tshadow = 0.;
     vec2 crown = vec2(0.);
@@ -6136,9 +5544,6 @@ vec4 mpStatic(vec2 q){
         col = vec3(grey);
     }
     green *= 1. - water;
-    // on a map with a treeline and snowline (header 21 bit 2, the two after
-    // its terrain) no green or trees above the one and snow above the other,
-    // their edges ragged by MP_LINE_RAG metres
     float snow = 0.;
     if((mpWord(gMpBase + 21) & 4) != 0){
         int tl = gMpBase + mpWord(gMpBase + 43) + (nx + 1) * (ny + 1);
@@ -6153,7 +5558,6 @@ vec4 mpStatic(vec2 q){
     col = mix(col, vec3(MP_PATH_GREY), S(path));
     green *= 1. - S(path - 0.0014);
     water *= 1. - S(path - 0.0014);
-    // walls: a pale stone ridge with a lit rim, its shadow cast like a deck's
     col *= 1. - 0.45 * S(wallShade) * (1. - S(wall));
     col = mix(col, vec3(MP_WALL_GREY), S(wall));
     col = mix(col, vec3(MP_WALL_GREY + 0.045), S(abs(wall + 0.0005) - 0.0003) * S(wall + 0.0002));
@@ -6174,9 +5578,6 @@ vec4 mpStatic(vec2 q){
         if(road[l] > 0.01) continue;
         float cov = S(road[l]);
         float lift = hgt[l], dk = smoothstep(0.08, 0.6, lift);
-        // where a deck runs on into road of about its height on any other
-        // layer (the ramp it joins, the deck it splits from), its end and
-        // edges are not drawn: one surface
         float edge = 1.;
         for(int m = MP_GROUND; m < MP_LAYERS; m++)
             if(m != l) edge = min(edge, 1. - S(road[m] + 0.002) * (1. - smoothstep(0.15, 0.45, abs(hgt[m] - lift))));
@@ -6210,9 +5611,6 @@ vec4 mpStatic(vec2 q){
                 topH / 4. + 4. * floor(pshade * 15. + 0.5) + 256. * floor(lift * MP_LIFT_Q + 0.5), bld.r + 2. * step(0.5, bld.g), bld.a);
 }
 
-// traffic light heads at q: a dark housing with the lit lamp glowing red,
-// amber or green; hidden, like cars, under a surface well above them
-// (topH)
 vec3 mpHeads(vec2 q, vec3 col, float topH){
     int nx = mpWord(gMpBase + 12), ny = mpWord(gMpBase + 13);
     ivec2 c = ivec2(floor((q - vec2(mpFx(gMpBase + 14), mpFx(gMpBase + 15))) / mpFx(gMpBase + 16)));
@@ -6234,11 +5632,6 @@ vec3 mpHeads(vec2 q, vec3 col, float topH){
     return col;
 }
 
-// with a dev car count set, a bar along the top: of the cars on the map,
-// those stopped over MP_JAMMED (white: jammed, longer than any light),
-// stopped (red), moving (green), and waiting off it (blue)
-// every car on a small map of the screen and around it (the preview's
-// minimap button): green moving, red stopped, magenta jammed
 vec3 mpMinimap(vec2 q, vec3 col){
     vec2 mc = vec2(0.5 * u_aspect - 0.12, 0.36), mq = (q - mc) / 0.1 * 1.4;
     if(abs(mq.x) < 1.4 && abs(mq.y) < 1.4){
@@ -6282,9 +5675,6 @@ vec3 mpMeter(vec2 q, vec3 col){
     return x < stk ? vec3(1.) : x < stk + stp ? vec3(1., 0., 0.) : x < stk + stp + mov ? vec3(0., 1., 0.) : vec3(0., 0., 1.);
 }
 
-// the map's name in the bottom left corner (gen_maps labels: a strip of
-// LABEL_W x LABEL_H per map in iChannel22), MP_LABEL tall a strip, over a
-// soft shadow
 vec3 mpLabel(vec2 q, vec3 col){
     vec2 ts = vec2(textureSize(iChannel22, 0));
     float rows = floor(ts.y / MP_LABEL_PX + 0.5), w = ts.x / MP_LABEL_PX;
@@ -6295,10 +5685,6 @@ vec3 mpLabel(vec2 q, vec3 col){
     return mix(col, vec3(0.88), S(d));
 }
 
-// the lane graph over the map (the preview's lanes button): each lane's
-// centre line dim, connectors through junctions green, orange where they
-// give way, blue on a ring, over each junction's area tinted; a road with
-// stopped cars washed amber, red where it is backed up to its start
 vec3 mpLanes(sampler2D ch, vec2 q, vec3 col){
     int nx = mpWord(gMpBase + 12), ny = mpWord(gMpBase + 13);
     ivec2 c = ivec2(floor((q - vec2(mpFx(gMpBase + 14), mpFx(gMpBase + 15))) / mpFx(gMpBase + 16)));
@@ -6375,26 +5761,9 @@ vec3 mpRender(vec2 q, vec2 tp){
     if((u_traffic_debug & 2) != 0) col = mpMinimap(qs, col);
     return col;
 }
-// --- traffic: amp cars on real road networks ----------------------------------
-// The scene is one of the maps (96_map.glsl), u_traffic_map picking which.
-// the bins are rescanned a slice of rows a frame
 const int   MP_BIN_SLICES = 8;
 
 vec3 traffic(vec2 q, vec2 tp){ return mpRender(q, tp); }
-// --- conveyor: a rube goldberg amp factory cut into a slab ---------------------
-// bufferConveyor runs CV_N items through tunnels cut into one grey slab. The
-// amp is cast in three pieces (J, the P bowl and the P's detached tail "."),
-// each on its own line: poured four at a time from lava veins in the slab,
-// cooled in a wind tunnel, knocked out of its mould by a drop hammer. A floor
-// arm welds the "." onto the J, a ceiling arm then the P. The amp drops down
-// the right edge into a water basin, rides a conveyor and a bucket elevator up
-// to the heater, spirals down to four airbrush passes, tumbles down to
-// quality control (stamp, scale, scanner; rejects melt), slides down to be
-// boxed, taped and labelled, and falls off screen through a chute. Item rows:
-// row 0 pos.xy, spin; row 1 track, arc length, timer, mask (bit k station k,
-// and row 0 w the piece plus 4 if rejected). Row CV_ROW holds the stations
-// (progress, holder, since done, extra), the jam, the sorter, the sim clock
-// and the splash.
 const int   CV_N       = 400;
 const int   CV_NFRAME  = 46;
 const float CV_K       = 0.8;
@@ -6416,10 +5785,6 @@ const float CV_WARP    = 6.;
 const float CV_HIT     = 0.3;
 const int   CV_ROW     = AG_FIELD0;
 
-// the layout is a grid of CV_CELL squares, one mould slot each: cell (i, j)
-// spans [i, i + 1] x [j, j + 1] cells. Things sit centred in a cell (CVX),
-// a row's tunnel is two cells tall from floor line j (CVR is where a piece
-// standing on its belt is centred), rooms have their walls on grid lines
 const float CV_CELL    = CV_GAP;
 const float CV_ROWOFF  = 0.0227;
 #define CVX(i) (((i) + 0.5) * CV_CELL)
@@ -6488,19 +5853,12 @@ const float CV_ST_DW[31] = float[](3.5, 3.5, 1., 1., 1., 1., 1.25, 1.25, 1.1, 1.
 const float CV_TAKT = 2.;
 const float CV_BEAT = 0.25;
 const float CV_WAITCAP[3] = float[](5., 99., 4.);
-// pieces, in glyph units: kind 0 J, 1 the P bowl, 2 the "." tail. A lone
-// piece on its line is drawn at g = gp + CV_PO[kind] so it sits bottom-centred
-// on the belt; every line casts in the same standard flask (CV_MCEN, CV_MHALF,
-// in gp), only the pattern pressed into its sand differs; an arm
-// grips it at CV_GRIP from its glyph origin
 const vec2 CV_PO[3]    = vec2[](vec2(0.), vec2(-0.0185, 0.284), vec2(0.294, 0.02));
 const vec2 CV_MCEN[3]  = vec2[](vec2(0., -0.02), vec2(0., -0.02), vec2(0., -0.02));
 const vec2 CV_MHALF[3] = vec2[](vec2(0.42, 0.56), vec2(0.42, 0.56), vec2(0.42, 0.56));
 const vec2 CV_GRIP[3]  = vec2[](vec2(0., 0.55), vec2(-0.02, 0.53), vec2(0.294, -0.27));
 const float CV_PSPLIT  = -0.26;
 
-// the weld room (cells -7..7 x 8..17) and its two arms: 0 sets the "." on
-// the J (floor mounted), 1 the P (ceiling mounted)
 const vec4  CV_WELDROOM = vec4(-7., 6., 7., 17.);
 const vec2  CV_PICK[2] = vec2[](vec2(CVX(-5.), CVR(9.)), vec2(CVX(2.), CVR(12.)));
 const vec2  CV_JOIN[2] = vec2[](vec2(CVX(-1.), CVR(15.)), vec2(CVX(5.), CVR(15.)));
@@ -6511,8 +5869,6 @@ const vec2  CV_SEAM[2] = vec2[](vec2(0.22, -0.33), vec2(0.05, -0.05));
 
 #define CVZ min(iFrame, 0)
 
-// the mask bit of station k: masks are floats, exact to 2^24, so the stations
-// past 23 reuse foundry bits of the lines a finished amp never ran on
 int cvBit(int k){ return k < 24 ? k : k == CS_GRIND ? 0 : k == CS_XRAY ? 2 : k == CS_BOOT ? 3 : k == CS_FLICK ? 5 : k == CS_POLISH ? 18 : k == CS_HAT ? 4 : 1; }
 
 int cvI(float x){ return int(round(x)); }
@@ -6555,7 +5911,6 @@ vec2 cvDirAt(int t, float s){
     return vec2(1., 0.);
 }
 
-// arc length of the point of track t nearest q
 float cvSAtP(int t, vec2 q){
     t = clamp(t, 0, CV_NT - 1);
     float best = 1e9, sb = 0., acc = 0.;
@@ -6577,11 +5932,9 @@ float cvSAtSt(int k){ return cvSAtP(CV_ST_T[k], cvStPos(k)); }
 float cvPackEnd(){ return cvSAtP(CT_PACK, vec2(CVX(-28.), CVR(-11.))); }
 float cvBounceS(){ return cvSAtP(CT_PACK, vec2(CVX(-17.), CVR(-15.))); }
 
-// the foundry line (0 P, 1 J, 2 ".") of a track or a piece, -1 if none
 int cvLineOfTrack(int t){ return t == CT_P ? 0 : t == CT_J ? 1 : t == CT_D ? 2 : -1; }
 int cvLineOfKind(int kind){ return kind == 0 ? 1 : kind == 1 ? 0 : 2; }
 
-// how many moulds station k works on at once, 0 if it is not a batch station
 int cvBatchN(int k){ return k < 3 ? CV_BATCH[k] : k == CS_CAUSTIC ? 8 : k == CS_CLASS ? 12 : 0; }
 
 int cvBatchSlot(int k, float s){
@@ -6590,9 +5943,6 @@ int cvBatchSlot(int k, float s){
     return abs(b - r) < 0.05 && r >= 0. && r < float(cvBatchN(k)) - 0.5 ? int(r) : -1;
 }
 
-// on the main run: drying on the heater belt, hanging from the rail over the
-// caustic pit, flung up the shaft by the centrifuge, along the gallery over the
-// paint hall and tumbling down the zigzag to the airbrush row
 bool cvHeatAt(vec2 p){ return p.x > CVG(2.) && p.x < CVG(10.) && p.y > CVG(-10.) && p.y < CVG(-2.); }
 bool cvLaunchAt(vec2 p){ return abs(p.x - CVX(26.)) < 0.001 && p.y > CV_HUB.y + 0.001 && p.y < CVR(9.) - 0.001; }
 bool cvRailAt(vec2 p){ return abs(p.y - CVR(-4.)) < 0.001 && p.x > CVX(9.) + 0.0005 && p.x < CVX(18.) + 0.001; }
@@ -6602,9 +5952,6 @@ bool cvMainZig(vec2 p){ return false; }
 
 bool cvRampAt(vec2 p){ return p.y > CVG(1.17) + 0.001 && p.x > CVX(19.) + 0.0005 && p.x < CVG(22.42) - 0.0005; }
 
-// the batch on the rail, T seconds into its cycle: 0..3 dipped in the pit,
-// 3..4.2 swung onto the centrifuge, spun up, each amp let go as its arm
-// points right so it flies straight up the shaft, then spun down
 float cvSpin(float T){
     if(T < 4.2) return 0.;
     if(T < 5.4) return CV_SPIN_W * (T - 4.2) * (T - 4.2) / 2.4;
@@ -6660,9 +6007,6 @@ float cvSpeed(int t, float s, vec2 p){
     return CV_BELT_V;
 }
 
-// the plinko chute the welded amps fall down into the water: off the end of
-// the top belt and down twenty staggered rows of brass pegs, each bounce
-// left or right, the chute walls turning them back
 const float CV_PLK_X = CVX(30.);
 const float CV_PLK_H = CVG(1.2);
 const float CV_PLK_W = CVG(0.6);
@@ -6687,8 +6031,6 @@ vec2 cvPlkPos(int i, float s, inout float ang){
     return vec2(CV_PLK_X + off, cvAt(CT_DROP, s).y);
 }
 
-// an amp v of the way through the tumbler: carried up the rising wall by a
-// lifter, dropped back to the bottom, again and again on its own beat
 vec2 cvDrumLift(float ph, float rin, float tw){
     vec2 d = vec2(cos(ph), sin(ph));
     return CV_DRUM + (CV_DRUMR - CVG(0.5) - rin) * d + tw * vec2(-d.y, d.x);
@@ -6723,8 +6065,6 @@ vec2 cvDrumPos(int i, float v, float tt, inout float ang){
     return mix(CV_DRUM + vec2(CV_DRUMR - CVG(0.55), 0.), p, e0);
 }
 
-// the flick arm over the drum's left edge: reaches in for an amp that has
-// tumbled its time, lifts it clear and flings it out onto the exit belt
 const vec2 CV_FLK_P = vec2(CVG(19.), CVG(14.) - 0.002);
 const vec2 CV_FLK_H = vec2(CVG(22.), CVG(11.));
 vec2 cvFlickPos(int i, float x, float tt, inout float ang){
@@ -6823,7 +6163,6 @@ vec2 cvPaintPos(int k, float x, inout float ang){
     return pp + vec2(CVG(0.14) * b, 0.);
 }
 
-// glyph origin of the piece in arm a, `ph` through its weld
 vec2 cvArmP(int a, float ph){
     float u = smoothstep(0.08, 0.42, ph);
     vec2 st = CV_PICK[a] - CV_PO[CV_ARMK[a]] * CV_SIZE;
@@ -6842,8 +6181,6 @@ vec2 cvArmTip(int a, float ph, bool busy){
 
 float cvFit(float asp){ return min(0.5 * asp / CV_HALF_W, 0.5 / CV_HALF_H); }
 
-// ---- drawing ------------------------------------------------------------------
-
 vec4 cvState(int x, int y){ return texelFetch(iChannel17, ivec2(x, y), 0); }
 
 int cvSlot(ivec2 c, int k){
@@ -6860,8 +6197,6 @@ vec3 cvLavaRamp(float t){
     return mix(c, vec3(1.9, 1.7, 1.1), smoothstep(0.85, 1., t));
 }
 
-// molten metal: a dark crust broken by bright cracks that drift and churn;
-// `heat` 1 is all liquid, 0 a cold crust
 vec3 cvLava(vec2 p, float heat){
     vec2 w = p * 70. + vec2(iTime * 0.35, -iTime * 0.2);
     vec2 warp = vec2(tcNoise(w * 0.6 + iTime * 0.4), tcNoise(w * 0.6 - iTime * 0.3 + 5.2));
@@ -6903,7 +6238,6 @@ float cvSeg7(vec2 p, int dg){
     return on < off ? on : off + 10.;
 }
 
-// n digits of v, cell h tall, left edge at o
 vec3 cvDigits(vec3 col, vec2 q, vec2 o, float h, int n, float v, vec3 lit){
     vec2 p = (q - o) / h;
     float w = 0.8;
@@ -6949,19 +6283,12 @@ vec3 cvMach(vec3 col, float d, float shade){
     return mix(col, CV_MC * shade * 0.55, S(abs(d) - 0.0006) * 0.7);
 }
 
-// the P carved by the J's design gap falls apart into the bowl and the tail
 float cvPcut(vec2 g){ return max(sdP(g), PAD - sdJ(g)); }
 float cvPmain(vec2 g){ return max(cvPcut(g), CV_PSPLIT - g.y); }
 float cvPdot(vec2 g){ return max(cvPcut(g), g.y - CV_PSPLIT); }
 
 float cvMouldD(vec2 g, int kind){ return sdRoundBox(g - CV_MCEN[kind], CV_MHALF[kind], 0.06); }
 
-// ---- moulds: one standard steel flask for every line. The hammer smashes the
-// sand and drops the flask through a hatch into the return tunnel; flasks
-// and sand ride left and fall down the tower shaft into the blast pit, where
-// air jets strip the sand off. A paternoster lifts the flasks through a wash,
-// a dryer and the one sand filler into the head of each line; a bucket
-// elevator carries the sand from the pit back up to the hopper
 const float CV_RET_X   = CVX(-10.);
 const float CV_RET_Y   = CVG(7.);
 const float CV_DROP_X  = CVX(-31.);
@@ -6977,7 +6304,6 @@ const vec2  CV_WASHX   = vec2(CVG(-33.3), CVG(-32.));
 const vec2  CV_DRYX    = vec2(CVG(-34.4), CVG(-33.3));
 const vec2  CV_FILLX   = vec2(CVG(-35.4), CVG(-34.4));
 
-// an empty flask, open at the top, around glyph point g of a piece's mould
 float cvFlask(vec2 g, int kind){
     float md = cvMouldD(g, kind);
     return max(max(md, -(md + 0.1)), g.y - CV_MCEN[kind].y - CV_MHALF[kind].y + 0.04) * CV_DSIZE;
@@ -6991,9 +6317,6 @@ float cvCarveReturn(vec2 q){
     return min(d, sdBox(q - vec2(CV_PAT_X, (CV_TOPY + CV_RUNF) * 0.5 + 0.01), vec2(CVG(0.5), (CV_TOPY - CV_RUNF) * 0.5 + 0.01)));
 }
 
-// the mould knocked off a piece `f` seconds after the hammer hit its top:
-// the shatter transition's log-polar Voronoi round the impact, every shard
-// flying out from it, tumbling and falling
 vec3 cvShards(vec3 col, vec2 g, float f, float key, int kind){
     vec2 c = vec2(0., CV_MCEN[kind].y + CV_MHALF[kind].y);
     float px = 1. / (iResolution.y * CV_SIZE);
@@ -7028,8 +6351,6 @@ vec3 cvShards(vec3 col, vec2 g, float f, float key, int kind){
     return col;
 }
 
-// the finish after `stage` airbrush passes: bare metal, primer, base coat,
-// the brand gradient, then clear coat with a travelling glint
 vec3 cvPaint(int stage, vec2 g, float fi){
     if(stage <= 0) return vec3(0.4, 0.41, 0.43);
     if(stage == 1) return vec3(0.9, 0.9, 0.88);
@@ -7047,7 +6368,6 @@ vec3 cvGoop(vec2 g, float fi){
     return vec3(0.36, 0.21, 0.1) * (0.75 + 0.45 * n) + vec3(0.3, 0.2, 0.1) * 0.6 * exp(-pow((g.x - g.y * 0.3 - 0.1) * 4., 2.));
 }
 
-// a mortarboard with a gold tassel, in glyph units of the amp wearing it
 vec3 cvCap(vec3 col, vec2 gp){
     gp = (gp - vec2(0., 0.52)) / 1.3 + vec2(0., 0.52);
     float cap = min(sdBox(gp - vec2(0., 0.6), vec2(0.22, 0.08)), sdBox(gp - vec2(0., 0.7), vec2(0.46, 0.03))) * CV_DSIZE * 1.3;
@@ -7085,8 +6405,6 @@ float cvStressK(vec4 st){ return st.x >= 0. ? smoothstep(0.1, 0.4, st.x) * (1. -
 
 vec3 cvTowerFlask(vec3 col, vec2 q, vec2 c, float id, float dirt, float wet, float fill);
 
-// a returning flask at p: caked in sand until the blast pit, then on the
-// paternoster wet from the wash, drying, filling with fresh sand
 vec3 cvFrameItem(vec3 col, vec2 q, vec2 p, float id){
     vec3 st = vec3(1., 0., 0.);
     bool pat = abs(p.x - CV_PAT_X) < 0.001 && p.y > CV_RUN_Y + 0.001;
@@ -7102,8 +6420,6 @@ vec3 cvFrameItem(vec3 col, vec2 q, vec2 p, float id){
     return cvTowerFlask(col, q, c, id, st.x, st.y, st.z);
 }
 
-// one item: a molten, rough, knocked-out piece, the J as the others are welded
-// on, painted pass by pass, then a box, taped and labelled
 vec3 cvItem(vec3 col, vec2 q, int i){
     vec4 r0 = cvState(i, 0), r1 = cvState(i, 1);
     int t = cvI(r1.x);
@@ -7250,8 +6566,6 @@ vec3 cvItem(vec3 col, vec2 q, int i){
     return col;
 }
 
-// ---- the slab: one grey block with the tunnels cut out of it -------------------
-
 float cvCarve(vec2 q){
     float d = 1e9;
     for(int t = 0; t < CV_NT + CVZ; t++){
@@ -7344,9 +6658,6 @@ vec3 cvSlab(vec2 q, vec2 tp, float carve){
     return carve < 0. ? hole : col;
 }
 
-// ---- the shell: the factory is a box with a one tile outer wall and a roof,
-// a furnace tower over the lava riser, the reception glazed onto the street;
-// beyond it the night city above the street, earth below
 const float CV_GROUND = CVG(-15.);
 
 float cvFactory(vec2 q){
@@ -7361,8 +6672,6 @@ float cvInterior(vec2 q){
 
 float cvGlass(vec2 q){ return sdBox(q - vec2(CVG(-37.5), CVG(-10.)), vec2(CVG(0.5), CVG(5.))); }
 
-// a visitor every CV_VISIT_P seconds: in off the street, rings at the desk,
-// gets a badge, joins the guide and leaves through the tour door
 const float CV_VISIT_P = 26.;
 float cvVisitT(){ return mod(iTime + 3., CV_VISIT_P); }
 float cvVisitorX(float t, out float walk, out float alpha){
@@ -7496,8 +6805,6 @@ vec3 cvBelts(vec3 col, vec2 q){
     return col;
 }
 
-// lava veins in the slab: a riser from above feeding a channel over each
-// foundry, four nozzles down to its batch of moulds
 vec3 cvVeins(vec3 col, vec2 q, float carve){
     if(q.x > CVG(-23.) || q.y < CVG(10.)) return col;
     float fl = 0.85 + 0.15 * tcNoise(vec2(iTime * 5., 3.));
@@ -7551,8 +6858,6 @@ vec3 cvPours(vec3 col, vec2 q){
 
 const vec2 CV_WIND = vec2(CVG(-23.), CVG(-11.));
 
-// a fan at the downstream end of each wind tunnel, behind the moulds,
-// blowing back against them
 vec3 cvFans(vec3 col, vec2 q){
     if(q.x < CV_WIND.y - 0.06 || q.x > CV_WIND.y + 0.03 || q.y < CVG(9.) || q.y > CVG(18.)) return col;
     for(int li = 0; li < 3 + CVZ; li++){
@@ -7570,7 +6875,6 @@ vec3 cvFans(vec3 col, vec2 q){
     return col;
 }
 
-// streaks of air blowing back through each wind tunnel, over the moulds
 vec3 cvWind(vec3 col, vec2 q){
     if(q.x < CV_WIND.x || q.x > CV_WIND.y || q.y < CVG(9.) || q.y > CVG(18.)) return col;
     float fade = smoothstep(CV_WIND.x, CV_WIND.x + 0.08, q.x) * smoothstep(CV_WIND.y, CV_WIND.y - 0.03, q.x);
@@ -7593,8 +6897,6 @@ vec3 cvWind(vec3 col, vec2 q){
     return col;
 }
 
-// the heater room: three storeys of slow belt between glowing heater walls,
-// steam lifting off the wet amps
 const vec2 CV_CAM = vec2(CVG(12.3), CVG(13.2));
 
 vec3 cvCamera(vec3 col, vec2 q){
@@ -7863,9 +7165,6 @@ vec3 cvHeater(vec3 col, vec2 q, float carve){
     return col;
 }
 
-// the stress test on the quality-control run: two plates drop beside each
-// amp and squeeze it thin, then a gripper takes its head and pulls it tall
-// while the belt holds its feet; a gauge by each rig reads the load
 vec3 cvStress(vec3 col, vec2 q, vec4 sq, vec4 sr){
     for(int g = 0; g < 2 + CVZ; g++){
         int k = g == 0 ? CS_SQUEEZE : CS_STRETCH;
@@ -7948,8 +7247,6 @@ vec3 cvBasin(vec3 col, vec2 q, vec2 spl){
     return col;
 }
 
-// the caustic bath under the rail past the heater: a square pit of sickly
-// green lye, bubbling and fuming, boiling up while a batch is dipped
 vec3 cvCaustic(vec3 col, vec2 q, vec4 cs){
     vec2 c = vec2(CVG(15.), CVG(-7.)), h = vec2(CVG(4.), CVG(3.));
     if(abs(q.x - c.x) > h.x + 0.03 || q.y < c.y - h.y - 0.01 || q.y > c.y + h.y + 0.12) return col;
@@ -8027,10 +7324,6 @@ vec3 cvHangRod(vec3 col, vec2 q, vec2 top, float c){
     return col;
 }
 
-// the gripper arms on the rail out of the heater: one drops from the ceiling
-// to take each amp off the top heater belt and runs it along to the pit;
-// eight at a time dip their amps into the lye, then swing them over onto the
-// centrifuge and let go
 vec3 cvHangers(vec3 col, vec2 q, float asp){
     if(q.x < CVG(8.) || q.x > CVG(27.) || q.y < CVG(-10.) || q.y > CVG(-2.)) return col;
     vec4 cs = cvState(CS_CAUSTIC, CV_ROW);
@@ -8066,8 +7359,6 @@ vec3 cvHangers(vec3 col, vec2 q, float asp){
     return col;
 }
 
-// the centrifuge: eight arms on a hub that take the dipped batch, whirl it
-// round and fling each amp off as it points right, straight up the shaft
 vec3 cvRotor(vec3 col, vec2 q, vec4 cs){
     vec2 h = CV_HUB;
     if(abs(q.x - h.x) > CVG(4.) || q.y < CVG(-10.) || q.y > CVG(-2.)) return col;
@@ -8111,8 +7402,6 @@ vec3 cvPlinko(vec3 col, vec2 q){
     return col;
 }
 
-// the x-ray booth: a dark lead-lined cell where a beam sweeps each amp and
-// shows its welds glowing through; the lamp on top gives the verdict
 vec3 cvXray(vec3 col, vec2 q, vec4 st, bool front){
     vec2 c = vec2(CV_ST_X[CS_XRAY], CVG(16.));
     if(abs(q.x - c.x) > CVG(0.8) || abs(q.y - c.y) > CVG(1.)) return col;
@@ -8133,8 +7422,6 @@ vec3 cvXray(vec3 col, vec2 q, vec4 st, bool front){
     return col + (lit ? lc * 0.3 * exp(-length(q - lp) / 0.004) : vec3(0.));
 }
 
-// the grinder: a wheel on a ceiling ram drops onto the seam where the P was
-// welded on and grinds it flush in a fan of sparks
 vec3 cvGrinder(vec3 col, vec2 q, vec4 st){
     vec2 a = cvStPos(CS_GRIND);
     if(abs(q.x - a.x) > 0.17 || abs(q.y - a.y) > 0.17) return col;
@@ -8154,9 +7441,6 @@ vec3 cvGrinder(vec3 col, vec2 q, vec4 st){
     return cvSparks(col, q, wc - vec2(-0.002, rw), normalize(vec2(1., 0.35)), grind, 57., 0.9);
 }
 
-// the reject boot: hangs cocked back under the ceiling right of the amp,
-// and when the x-ray has marked one it winds up and punts it back left, clean
-// out of the factory (drawn mirrored about the station)
 vec3 cvBootAt(vec3 col, vec2 q, vec2 sa, float ceil, float x, float since){
     q.x = 2. * sa.x - q.x;
     vec2 P = vec2(sa.x - CVG(0.9), ceil - 0.002);
@@ -8183,8 +7467,6 @@ vec3 cvBootAt(vec3 col, vec2 q, vec2 sa, float ceil, float x, float since){
     return col;
 }
 
-// a punted amp: up in a big arc, then right across the screen at the
-// camera, tumbling and swelling, a smear of ghosts behind it
 vec3 cvKickedAt(vec3 col, vec2 q, vec2 s0, float since, float asp, float fit, bool fin){
     float T = since / 1.8;
     if(T >= 1.) return col;
@@ -8216,9 +7498,6 @@ vec3 cvKickedAt(vec3 col, vec2 q, vec2 s0, float since, float asp, float fit, bo
     return col;
 }
 
-// the tumbler: a big drum turning in the primer room, seen end on through
-// its cut-away face; lifters carry the amps up the rising wall and drop them
-// back through the grey slurry pooled in its bottom
 vec3 cvDrum(vec3 col, vec2 q){
     vec2 r = q - CV_DRUM;
     float rr = length(r);
@@ -8289,8 +7568,6 @@ vec3 cvFlickArm(vec3 col, vec2 q, vec4 st){
     return col;
 }
 
-// the drip rack after the drum: rollers with gaps under the wet amps, white
-// slurry dripping off them into a tray on the floor, less as they dry
 vec3 cvDripBack(vec3 col, vec2 q){
     if(q.x < CVG(8.) || q.x > CVG(21.) || q.y < CVG(6.) || q.y > CVG(7.5)) return col;
     float ty = CVG(6.6) + 0.0007 * sin(q.x * 300. + iTime * 3.);
@@ -8330,8 +7607,6 @@ vec3 cvDripFront(vec3 col, vec2 q, float asp){
     return col;
 }
 
-// the splat on the primer room's left wall where the flick arm throws the
-// amps: a white blot with runs down the rock, fresh spray on every hit
 vec3 cvSplat(vec3 col, vec2 q, vec4 st){
     vec2 w = vec2(CVG(8.), CVG(10.5));
     if(abs(q.x - w.x) > 0.04 || abs(q.y - w.y) > 0.06) return col;
@@ -8369,8 +7644,6 @@ vec3 cvMelt(vec3 col, vec2 q){
     return mix(col, cvLava(q * 0.9 + 5., 0.9) * fl, S(d));
 }
 
-// a head hanging in the ceiling shaft (h tall) of station k: `drop` 0 up in
-// it, 1 down on `bot`
 vec3 cvHead(vec3 col, vec2 q, int k, float drop, vec2 size, float shade, float h, float bot){
     size *= CV_K; h *= CV_K;
     float top = cvCeil(k) + h - 0.004;
@@ -8428,8 +7701,6 @@ vec3 cvArm(vec3 col, vec2 q, int a, vec4 st){
     return col;
 }
 
-// ---- the paint hall: four booths, each a gilded alcove with a turntable
-// spinning the amp under a spotlight while two gold arms spray it ----------
 const vec3 CV_GOLD = vec3(0.72, 0.56, 0.24);
 
 vec3 cvMistColour(int k){
@@ -8646,10 +7917,6 @@ vec3 cvAirbrush(vec3 col, vec2 q, int k, vec4 st){
     return col;
 }
 
-// the polishing shrine after the goop booth: crimson velvet in a gold arch,
-// a spotlight fades up, two cloth wheels on gold arms swing in from the
-// sides and buff the goop away, then withdraw and the amp is unveiled in a
-// flash of sparkles
 float cvPolishOn(vec4 st){ return st.x >= 0. ? smoothstep(0., 0.12, st.x) * (1. - smoothstep(0.88, 1., st.x)) : 0.; }
 
 vec3 cvPolishBack(vec3 col, vec2 q, vec4 st){
@@ -8729,9 +7996,6 @@ vec3 cvPolishFront(vec3 col, vec2 q, vec4 st){
     return col;
 }
 
-// the classroom the finished amps sit a lecture in before packing: twelve
-// seats on wooden steps rising from the teacher, who taps the chalk amp on
-// the board with a long pointer until the class files out
 vec3 cvTrapDoor(vec3 col, vec2 q, float asp){
     vec2 hg = vec2(CVG(-8.), CVG(-4.));
     if(q.x < hg.x - 0.005 || q.x > hg.x + CVG(1.) + 0.005 || q.y > hg.y + 0.005 || q.y < hg.y - CVG(1.2)) return col;
@@ -8754,8 +8018,6 @@ vec3 cvTrapDoor(vec3 col, vec2 q, float asp){
     return cvMach(col, length(q - hg - vec2(0.002, -0.002)) - 0.0022, 1.1);
 }
 
-// the reception in the bottom left corner: a waiting sofa, the brand on the
-// wall, the front desk, and the door guided tours will leave by
 vec3 cvAmpStand(vec3 col, vec2 q, vec2 p, float f, float seed){
     vec2 g = (q - p) / CV_SIZE;
     g.x *= f;
@@ -9065,9 +8327,6 @@ vec3 cvVentSmoke(vec3 col, vec2 q){
     return col;
 }
 
-// the coronation room under the classroom: purple banners and a spotlight;
-// each graduate lands on the floor and a mortarboard tumbles down out of the
-// dark onto its head
 vec3 cvCoronBack(vec3 col, vec2 q, vec4 st){
     vec2 a = cvStPos(CS_HAT);
     if(q.x < CVG(-15.) || q.x > CVG(-7.) || q.y < CVG(-15.) || q.y > CVG(-5.)) return col;
@@ -9123,8 +8382,6 @@ vec3 cvHatRig(vec3 col, vec2 q, vec4 st){
     return cvCap(col, Rot(ang) * (q - o) / CV_SIZE);
 }
 
-// the cap knocked off at the top of the bounce: it flips up and away and
-// tumbles down the shaft
 vec3 cvBounceRoom(vec3 col, vec2 q, float t){
     if(q.x < CVG(-19.) || q.x > CVG(-16.) || q.y < CVG(-15.) || q.y > CVG(-5.)) return col;
     float rm = sdBox(q - vec2(CVG(-17.5), CVG(-10.)), vec2(CVG(1.5), CVG(5.)));
@@ -9152,10 +8409,6 @@ vec3 cvHatFly(vec3 col, vec2 q, float t){
     return mix(col, c, 1. - smoothstep(0.9, 1.2, t));
 }
 
-// the QC column: amps hauled up a pure vertical shaft, each by its own arm
-// running on a rail up the left wall, stopping at every step: a stamp, a
-// squeeze, a scale, a stretch and a scanner, each in a niche in the right
-// wall beside a boot for the ones that fail
 vec3 cvColumn(vec3 col, vec2 q, float asp){
     if(q.x < CVG(-6.5) || q.x > CVG(-1.8) || q.y < CVG(-15.5) || q.y > CVG(4.)) return col;
     col = cvMach(col, sdBox(q - vec2(CVG(-6.) + 0.003, CVG(-5.75)), vec2(0.003, CVG(9.25))), 0.6);
@@ -9352,8 +8605,6 @@ vec3 cvPanel(vec3 col, vec2 q, float shipped){
     return col;
 }
 
-// sand running through a pipe from a to b; crossing a tunnel it runs in a
-// casing
 vec3 cvSandSeg(vec3 col, vec2 q, vec2 a, vec2 b, float carve, float speed){
     float d = sdSegment(q, a, b) - 0.0032;
     if(d > 0.006) return col;
@@ -9366,8 +8617,6 @@ vec3 cvSandSeg(vec3 col, vec2 q, vec2 a, vec2 b, float carve, float speed){
     return mix(col, CV_SAND * (0.5 + 0.55 * g), S(d));
 }
 
-// a flask standing at (c.x, bottom c.y): `dirt` caked in sand, `wet` from the
-// wash, `fill` how full of fresh sand
 vec3 cvTowerFlask(vec3 col, vec2 q, vec2 c, float id, float dirt, float wet, float fill){
     vec2 g = (q - c) / CV_SIZE + vec2(0., CV_MCEN[0].y - CV_MHALF[0].y);
     float fl = cvFlask(g, 0);
@@ -9489,8 +8738,6 @@ vec3 cvSand(vec3 col, vec2 q, float carve){
     return col;
 }
 
-// the mould press at the head of foundry line k - CS_PRESS: its head
-// stamps the piece into a fresh block of sand
 vec3 cvMouldPress(vec3 col, vec2 q, int k, vec4 st, vec4 jam){
     vec2 sp = cvStPos(k);
     if(abs(q.x - sp.x) > 0.04 || q.y < sp.y - 0.02 || q.y > sp.y + 0.07) return col;
@@ -9513,8 +8760,6 @@ vec3 cvMouldPress(vec3 col, vec2 q, int k, vec4 st, vec4 jam){
     return col;
 }
 
-// the paternoster's pistons, one in the wall by the head of each line, out
-// when they have just pushed a flask across
 vec3 cvPistons(vec3 col, vec2 q){
     if(q.x < CVG(-38.) || q.x > CVG(-36.) || q.y < CVG(8.) || q.y > CVG(17.)) return col;
     for(int li = 0; li < 3 + CVZ; li++){
@@ -9690,7 +8935,6 @@ void mainImage(out vec4 fragColor, in vec2 fragCoord){
     fragColor = mpStatic(q);
 }
 
-// --- Qt entry point ---
 void main() {
     vec2 fragCoord = qt_TexCoord0 * iResolution.xy;
     fragCoord.y = iResolution.y - fragCoord.y;
