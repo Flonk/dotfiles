@@ -21,6 +21,7 @@ Item {
     readonly property var mutexColorFor: ({ vpn3it: { free: "#6b7078", held: T3.accent2 } })
     readonly property var mutexLabel: ({ crdp: "R", vpn3it: "3" })
     readonly property var mutexAction: ({ vpn3it: ["vpn3it-toggle"], crdp: ["vpn3it", "crdp", "grab"] })
+    readonly property var mutexStart: ({ crdp: ["vpn3it", "crdp", "start"] })
     readonly property var mutexes: Object.keys(mutexStates).sort()
     function metaOf(name) {
         try {
@@ -145,10 +146,12 @@ Item {
                 busy: pending && !failed
                 clickable: modelData in hole.mutexAction && !pending
                 onClicked: {
+                    const starting = mstate === "off" && modelData in hole.mutexStart;
                     failed = false;
                     pending = true;
+                    settle.interval = starting ? 130000 : 5000;
                     settle.restart();
-                    action.command = hole.mutexAction[modelData];
+                    action.command = starting ? hole.mutexStart[modelData] : hole.mutexAction[modelData];
                     action.running = true;
                 }
 
