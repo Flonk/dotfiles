@@ -73,7 +73,7 @@
       };
       minecraft.enable = true;
       lutris.enable = true;
-      "obs-studio".enable = true;
+      "obs-studio".enable = false;
       artcraft = {
         photocraft.enable = true;
         filmcraft.enable = true;
