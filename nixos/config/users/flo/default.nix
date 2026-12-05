@@ -1,5 +1,6 @@
 {
   pkgs,
+  lib,
   ...
 }:
 {
@@ -30,7 +31,15 @@
       postman
 
       musescore
-      discord
+      (discord.override {
+        unwrappedDiscord = discord.unwrappedDiscord.overrideAttrs (old: {
+          postInstall = (old.postInstall or "") + ''
+            bi=$out/opt/Discord/resources/build_info.json
+            ${lib.getExe jq} --arg m $out/opt/Discord/modules '. + {localModulesRoot: $m}' $bi > bi.tmp
+            mv bi.tmp $bi
+          '';
+        });
+      })
       vlc
       networkmanager
 
