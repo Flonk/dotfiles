@@ -26,9 +26,10 @@ while true; do
   fi
   if held; then state=held desc="3it VPN connected."; else state=free desc="3it VPN disconnected."; fi
   if [ "$state" != "$last" ]; then
-    [ -n "$last" ] && event info "$desc" "$state"
-    pub -r -t mutex/vpn3it/state -m "$state"
-    last=$state
+    if pub -r -t mutex/vpn3it/state -m "$state"; then
+      [ -n "$last" ] && event info "$desc" "$state"
+      last=$state
+    fi
   fi
   sleep 2
 done

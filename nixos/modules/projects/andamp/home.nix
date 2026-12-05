@@ -27,10 +27,10 @@ let
     report() {
       local name=$1 state=$2 waiting=$3 desc=$4
       [ "''${last[$name]:-}" = "$state $waiting" ] && return
+      pub -r -t "mutex/$name/state" -m "$state" || return
+      pub -r -t "mutex/$name/waiting" -m "$waiting" || return
       [ -n "''${last[$name]:-}" ] && event "$name" "$desc" "$state"
       last[$name]="$state $waiting"
-      pub -r -t "mutex/$name/state" -m "$state"
-      pub -r -t "mutex/$name/waiting" -m "$waiting"
     }
     while true; do
       d="''${XDG_RUNTIME_DIR:-/tmp}/crdp"
