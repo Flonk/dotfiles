@@ -212,6 +212,28 @@ let
 in
 {
   config = lib.mkIf config.t3os.module.desktop.qutebrowser.enable {
+    xdg.configFile."qutebrowser/greasemonkey/youtube-ads.js".source = ./youtube-ads.js;
+
+    systemd.user.services.qutebrowser-adblock-update = {
+      Unit.Description = "Update qutebrowser adblock lists";
+      Service = {
+        Type = "oneshot";
+        ExecStart = toString (pkgs.writeShellScript "qutebrowser-adblock-update" ''
+          ls "''${XDG_RUNTIME_DIR}"/qutebrowser/ipc-* >/dev/null 2>&1 || exit 0
+          exec ${basePkg}/bin/qutebrowser ":adblock-update"
+        '');
+      };
+    };
+
+    systemd.user.timers.qutebrowser-adblock-update = {
+      Unit.Description = "Update qutebrowser adblock lists";
+      Timer = {
+        OnStartupSec = "10min";
+        OnUnitActiveSec = "1d";
+      };
+      Install.WantedBy = [ "timers.target" ];
+    };
+
     xdg.desktopEntries.qutebrowser = {
       name = "qutebrowser";
       exec = "env LIBVA_DRIVER_NAME=iHD qutebrowser %u";
@@ -250,6 +272,29 @@ in
           tls.certificate_errors = "block";
         };
         downloads.location.prompt = false;
+
+        content.blocking = {
+          enabled = true;
+          method = "both";
+          adblock.lists = [
+            "https://easylist.to/easylist/easylist.txt"
+            "https://easylist.to/easylist/easyprivacy.txt"
+            "https://secure.fanboy.co.nz/fanboy-annoyance.txt"
+            "https://secure.fanboy.co.nz/fanboy-cookiemonster.txt"
+            "https://raw.githubusercontent.com/uBlockOrigin/uAssets/master/filters/filters.txt"
+            "https://raw.githubusercontent.com/uBlockOrigin/uAssets/master/filters/badware.txt"
+            "https://raw.githubusercontent.com/uBlockOrigin/uAssets/master/filters/privacy.txt"
+            "https://raw.githubusercontent.com/uBlockOrigin/uAssets/master/filters/quick-fixes.txt"
+            "https://raw.githubusercontent.com/uBlockOrigin/uAssets/master/filters/unbreak.txt"
+            "https://raw.githubusercontent.com/uBlockOrigin/uAssets/master/filters/resource-abuse.txt"
+            "https://raw.githubusercontent.com/uBlockOrigin/uAssets/master/filters/annoyances-others.txt"
+            "https://pgl.yoyo.org/adservers/serverlist.php?hostformat=adblockplus&showintro=0&mimetype=plaintext"
+            "https://malware-filter.gitlab.io/malware-filter/urlhaus-filter-online.txt"
+          ];
+          hosts.lists = [
+            "https://raw.githubusercontent.com/StevenBlack/hosts/master/hosts"
+          ];
+        };
       };
 
       extraConfig = ''
