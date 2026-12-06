@@ -210,6 +210,23 @@ let
     )}
   '';
   remote = lib.filterAttrs (_: a: a.mode == "remote") agents;
+  authWatch =
+    name:
+    pkgs.writeShellScript "t3-agent-${name}-authwatch" ''
+      dir="''${XDG_RUNTIME_DIR:-/tmp}/t3-agent/$T3_AGENT"
+      mkdir -p "$dir"
+      ${pkgs.systemd}/bin/systemctl --user -q is-active t3-agent-${name}.service || exit 0
+      if ${claude}/bin/claude auth status --json 2>/dev/null \
+        | ${pkgs.jq}/bin/jq -e '.loggedIn == true and ((.loginExpiresAt // null) == null or (.loginExpiresAt | sub("\\.[0-9]+Z$"; "Z") | fromdateiso8601) > now)' >/dev/null; then
+        [ -f "$dir/authfail" ] || exit 0
+        rm -f "$dir/authfail"
+        [ "$(cat "$dir/main" 2>/dev/null)" = offline ] && ${agentState} idle </dev/null
+      else
+        [ -f "$dir/authfail" ] && exit 0
+        touch "$dir/authfail"
+        ${agentState} offline </dev/null
+      fi
+    '';
   launcher =
     name: a:
     let
@@ -286,7 +303,7 @@ in
                 Environment = [
                   "T3_AGENT=${bus name}"
                   "T3_AGENT_MODEL=${a.model}"
-                  "T3_AGENT_ALLOW=${lib.concatStringsSep " " a.subagents}"
+                  "\"T3_AGENT_ALLOW=${lib.concatStringsSep " " a.subagents}\""
                 ];
                 ExecStartPre = "${pkgs.coreutils}/bin/sleep ${toString (i * 15)}";
                 ExecStart = "${launcher name a}";
@@ -297,6 +314,29 @@ in
               Install.WantedBy = [ "default.target" ];
             };
         }) (lib.attrNames remote)
-      );
+      )
+      // lib.mapAttrs' (
+        name: _:
+        lib.nameValuePair "t3-agent-${name}-authwatch" {
+          Unit.Description = "Mark agent ${name} offline while its claude.ai login is gone";
+          Service = {
+            Type = "oneshot";
+            Environment = [ "T3_AGENT=${bus name}" ];
+            ExecStart = "${authWatch name}";
+          };
+        }
+      ) remote;
+
+    systemd.user.timers = lib.mapAttrs' (
+      name: _:
+      lib.nameValuePair "t3-agent-${name}-authwatch" {
+        Unit.Description = "Check agent ${name}'s claude.ai login";
+        Timer = {
+          OnBootSec = "2min";
+          OnUnitActiveSec = "2min";
+        };
+        Install.WantedBy = [ "timers.target" ];
+      }
+    ) remote;
   };
 }
