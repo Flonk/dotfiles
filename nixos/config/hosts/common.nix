@@ -25,6 +25,7 @@ in
     ../../modules/assorted/avahi/system.nix
     ../../modules/core/eventbus/system.nix
     ../../modules/core/t3os-scripts/system.nix
+    ../../modules/core/sops/system.nix
     ../../modules/core/ssh/system.nix
     ../../modules/desktop/stylix/system.nix
     ../../modules/desktop/audio/system.nix

@@ -12,8 +12,23 @@ let
 in
 {
   config = lib.mkIf cfg.enable {
-    sops.secrets.fwknop-key.sopsFile = ./secrets/fwknop.json;
-    sops.secrets.fwknop-hmac.sopsFile = ./secrets/fwknop.json;
+    t3os.secrets.fwknop-key = {
+      file = ./secrets/fwknop.json;
+      rotate = {
+        group = [
+          "fwknop-key"
+          "fwknop-hmac"
+        ];
+        order = "none";
+        new.script = pkgs.writeShellScript "fwknop-new" ''
+          ${pkgs.jq}/bin/jq -nc \
+            --arg key "$(${pkgs.coreutils}/bin/head -c 32 /dev/urandom | ${pkgs.coreutils}/bin/base64 -w0)" \
+            --arg hmac "$(${pkgs.coreutils}/bin/head -c 64 /dev/urandom | ${pkgs.coreutils}/bin/base64 -w0)" \
+            '{"fwknop-key": $key, "fwknop-hmac": $hmac}'
+        '';
+      };
+    };
+    t3os.secrets.fwknop-hmac.file = ./secrets/fwknop.json;
 
     sops.templates."fwknop-access.conf".content = ''
       SOURCE ANY

@@ -61,9 +61,36 @@ let
       ${pkgs.sops}/bin/sops updatekeys -y "$file"
     done
   '';
+  secretsCli = pkgs.writeShellApplication {
+    name = "t3os-secrets";
+    runtimeInputs = [
+      pkgs.sops
+      pkgs.jq
+      pkgs.git
+      pkgs.fzf
+      pkgs.openssh
+      pkgs.procps
+      pkgs.util-linux
+      pkgs.coreutils
+      pkgs.findutils
+    ];
+    runtimeEnv = {
+      T3_LOCAL_INSTALLATION = config.t3os.whoami.installation;
+      T3_KNOCK = toString config.t3os.module.core.ssh.knockScript;
+    };
+    text = builtins.readFile ./secrets.sh;
+  };
 in
 {
-  config = lib.mkIf config.t3os.module.core.sops.enable {
+  config = lib.mkMerge [
+  {
+    t3os.secretsRegistry = import ./registry.nix {
+      inherit pkgs lib config;
+      kind = "home";
+    };
+  }
+  (lib.mkIf config.t3os.module.core.sops.enable {
+    sops.secrets = lib.mapAttrs (_: s: { sopsFile = s.file; } // s.sops) config.t3os.secrets;
     sops.age.keyFile = "${config.home.homeDirectory}/.config/sops/age/keys.txt";
 
     t3os.cli.scripts = [
@@ -79,6 +106,19 @@ in
         script = sopsRegenerate;
         usage = "Runs `sops updatekeys` on every secret file in the repo so new recipients in .sops.yaml take effect.";
       }
+      {
+        command = [ "secrets" "list" ];
+        title = "List declared secrets and their rotation";
+        script = pkgs.writeShellScript "secrets-list.sh" ''exec ${secretsCli}/bin/t3os-secrets list'';
+        usage = "Shows every secret declared through t3os.secrets: its file, rotation order, last rotation and the installations a rotation deploys to. Secrets still declared as plain sops.secrets are listed at the end.";
+      }
+      {
+        command = [ "secrets" "rotate" ];
+        title = "Rotate a secret end to end";
+        script = pkgs.writeShellScript "secrets-rotate.sh" ''exec ${secretsCli}/bin/t3os-secrets rotate "$@"'';
+        usage = "`t3os secrets rotate [NAME]` runs the secret's new step, writes the values with sops, commits and pushes, deploys every installation that uses it (remote ones first) and runs the revoke step in the declared order. A failed rotation resumes from the failed step on the next run.";
+      }
     ];
-  };
+  })
+  ];
 }

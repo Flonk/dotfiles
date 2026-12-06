@@ -100,9 +100,9 @@ in
   config = lib.mkIf config.t3os.module.core.ssh.enable {
     t3os.module.core.ssh.knockScript = knock;
 
-    sops.secrets = lib.mkIf sops {
-      fwknop-key.sopsFile = ./secrets/fwknop.json;
-      fwknop-hmac.sopsFile = ./secrets/fwknop.json;
+    t3os.secrets = lib.mkIf sops {
+      fwknop-key.file = ./secrets/fwknop.json;
+      fwknop-hmac.file = ./secrets/fwknop.json;
     };
 
     t3os.cli.scripts = [

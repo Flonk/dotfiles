@@ -91,8 +91,26 @@ in
     ];
   })
   (lib.mkIf cfg.push.enable {
-    sops.secrets.ntfy-env.sopsFile = ./secrets/ntfy.json;
-    sops.secrets.ntfy-token.sopsFile = ./secrets/ntfy.json;
+    t3os.secrets.ntfy-token = {
+      file = ./secrets/ntfy.json;
+      rotate = {
+        group = [
+          "ntfy-token"
+          "ntfy-env"
+        ];
+        order = "none";
+        new.script = pkgs.writeShellScript "ntfy-token-new" ''
+          set -eu
+          token="tk_$(${pkgs.coreutils}/bin/head -c 512 /dev/urandom | ${pkgs.coreutils}/bin/tr -dc a-z0-9 | ${pkgs.coreutils}/bin/cut -c1-29)"
+          [ ''${#token} -eq 32 ]
+          env="$T3_SECRET_OLD/../ntfy-env.new"
+          ${pkgs.gnused}/bin/sed -E "s/tk_[a-z0-9]+/$token/" "$T3_SECRET_OLD/ntfy-env" >"$env"
+          ${pkgs.gnugrep}/bin/grep -q "$token" "$env"
+          ${pkgs.jq}/bin/jq -nc --arg token "$token" --rawfile env "$env" '{"ntfy-token": $token, "ntfy-env": $env}'
+        '';
+      };
+    };
+    t3os.secrets.ntfy-env.file = ./secrets/ntfy.json;
 
     services.ntfy-sh = {
       enable = true;
