@@ -5,6 +5,7 @@
   config.t3os.whoami.user = "flo";
 
   config.t3os.module = {
+    temp.enable = true;
     core = {
       direnv.enable = true;
       eventbus = {

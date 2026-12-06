@@ -8,6 +8,7 @@
 
   imports = [
     ../../modules/core/bitwarden/home.nix
+    ../../modules/temp/home.nix
     ../../modules/core/direnv/home.nix
     ../../modules/core/eventbus/home.nix
     ../../modules/core/git/home.nix

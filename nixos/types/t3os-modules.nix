@@ -17,6 +17,8 @@
     ../modules/core/ssh/options.nix
     ../modules/core/zsh/options.nix
 
+    ../modules/temp/options.nix
+
     ../modules/desktop/alacritty/options.nix
     ../modules/desktop/audio/options.nix
     ../modules/desktop/chinese/options.nix
