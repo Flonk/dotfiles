@@ -55,6 +55,7 @@ let
       exit 0
     fi
 
+    cd "$REPO_ROOT/nixos"
     for file in "''${files[@]}"; do
       echo "Updating keys for ''${file#$REPO_ROOT/}"
       ${pkgs.sops}/bin/sops updatekeys -y "$file"

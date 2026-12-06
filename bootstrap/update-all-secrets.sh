@@ -1,4 +1,5 @@
 set -euo pipefail
+cd "$(dirname "$0")/../nixos"
 shopt -s nullglob
 
 mapfile -t secret_files < <(

@@ -7,6 +7,18 @@
 let
   adminUser = config.t3os.host.adminUser;
   authorizedKeys = config.t3os.host.ssh.authorizedKeys;
+  pqSafeHostKeyAlgorithms = [
+    "ssh-mldsa44-ed25519"
+    "ssh-mldsa44-ed25519-cert"
+    "ssh-ed25519"
+    "ssh-ed25519-cert-v01@openssh.com"
+    "sk-ssh-ed25519@openssh.com"
+    "sk-ssh-ed25519-cert-v01@openssh.com"
+    "rsa-sha2-512"
+    "rsa-sha2-512-cert-v01@openssh.com"
+    "rsa-sha2-256"
+    "rsa-sha2-256-cert-v01@openssh.com"
+  ];
 in
 {
   imports = [
@@ -78,6 +90,22 @@ in
       ];
 
       services.openssh.enable = true;
+      services.openssh.settings.PubkeyAcceptedAlgorithms = lib.concatStringsSep "," pqSafeHostKeyAlgorithms;
+
+      programs.ssh.kexAlgorithms = [
+        "mlkem768x25519-sha256"
+        "sntrup761x25519-sha512"
+        "sntrup761x25519-sha512@openssh.com"
+        "curve25519-sha256"
+        "curve25519-sha256@libssh.org"
+      ];
+      programs.ssh.hostKeyAlgorithms = pqSafeHostKeyAlgorithms;
+
+      sops.age = {
+        keyFile = "/var/lib/sops-nix/key.txt";
+        sshKeyPaths = [ ];
+        generateKey = false;
+      };
 
       programs.zsh.enable = true;
       users.defaultUserShell = pkgs.zsh;

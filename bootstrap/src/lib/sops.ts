@@ -1,3 +1,4 @@
+import { join } from "path";
 import { $ } from "zx";
 
 $.verbose = false;
@@ -11,6 +12,6 @@ export async function updateSopsKeys(repoRoot: string): Promise<void> {
     .sort();
 
   for (const file of files) {
-    await $`sops updatekeys -y ${file}`;
+    await $({ cwd: join(repoRoot, "nixos") })`sops updatekeys -y ${file}`;
   }
 }

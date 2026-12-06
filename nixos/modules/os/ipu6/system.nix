@@ -7,16 +7,45 @@
 
 let
   cfg = config.t3os.module.os.ipu6;
+  t3cam = import ./package.nix {
+    inherit pkgs;
+    platform = cfg.platform;
+    accent = config.t3os.module.desktop.stylix.accent;
+  };
+  loopback = config.boot.kernelPackages.v4l2loopback;
+  dev = 60;
+  prestart = pkgs.writeShellScript "t3cam-prestart" ''
+    set -u
+    export PATH=${lib.makeBinPath [ pkgs.kmod loopback.bin pkgs.coreutils ]}
+    if [ -e /run/t3cam/reset-drivers ]; then
+      echo "reloading camera drivers"
+      modprobe -r intel_ipu6_isys intel_ipu6_psys || true
+      modprobe -r ov08x40 || true
+      modprobe ov08x40 || true
+      modprobe intel_ipu6_isys || true
+      modprobe intel_ipu6_psys || true
+    fi
+    rm -f /run/t3cam/reset /run/t3cam/reset-drivers
+    if [ -e /dev/video${toString dev} ]; then
+      v4l2loopback-ctl delete ${toString dev} || echo "video${toString dev} is in use, reusing it"
+    fi
+    v4l2loopback-ctl add --name "Intel MIPI Camera" --exclusive-caps=1 --buffers 8 ${toString dev} || [ $? -eq 17 ]
+  '';
 in
 {
   config = lib.mkIf cfg.enable {
     hardware.ipu6 = {
       enable = true;
       platform = cfg.platform;
-      videoDeviceNumber = 60;
+      videoDeviceNumber = dev;
     };
 
-    boot.kernelModules = [ "intel_cvs" ];
+    services.v4l2-relayd.instances.ipu6.enable = false;
+    systemd.services.v4l2-relayd-ipu6.enable = false;
+
+    boot.kernelModules = [ "intel_cvs" "v4l2loopback" ];
+    boot.extraModulePackages = [ loopback ];
+    boot.extraModprobeConfig = "options v4l2loopback devices=0";
 
     nixpkgs.overlays = [
       (final: prev: {
@@ -26,21 +55,30 @@ in
       })
     ];
 
-    systemd.services.v4l2-relayd-ipu6 = {
-      environment = {
-        GST_REGISTRY = "/run/v4l2-relayd-ipu6/gst-registry.bin";
-        GST_DEBUG = "2,icamerasrc:5";
-        GST_DEBUG_NO_COLOR = "1";
-      };
+    environment.systemPackages = [ t3cam.cli ];
+
+    systemd.services.t3cam = {
+      description = "T3 webcam relay";
+      wantedBy = [ "multi-user.target" ];
+      after = [
+        "modprobe@v4l2loopback.service"
+        "systemd-logind.service"
+      ];
       startLimitIntervalSec = 0;
+      environment = t3cam.environment;
       serviceConfig = {
-        RestartSec = lib.mkForce 5;
-        # The IPU6 driver historically wedged in D-state on shutdown; keep the
-        # stop path short — see obsidian://claude/video-setup.
-        TimeoutStopSec = lib.mkForce "1s";
-        KillSignal = lib.mkForce "SIGKILL";
-        PrivateTmp = lib.mkForce false;
-        ExecStartPre = [ "-${pkgs.util-linux}/bin/ipcrm -M 0x0043414d" ];
+        ExecStartPre = [
+          "-${pkgs.util-linux}/bin/ipcrm -M 0x0043414d"
+          prestart
+        ];
+        ExecStart = t3cam.daemon;
+        RuntimeDirectory = "t3cam";
+        RuntimeDirectoryPreserve = true;
+        StateDirectory = "t3cam";
+        Restart = "always";
+        RestartSec = 2;
+        TimeoutStopSec = "1s";
+        KillSignal = "SIGKILL";
       };
     };
   };

@@ -154,12 +154,6 @@
 
   environment.variables.EDITOR = "micro";
 
-  sops.age = {
-    sshKeyPaths = [ "/etc/ssh/ssh_host_ed25519_key" ];
-    keyFile = "/var/lib/sops-nix/key.txt";
-    generateKey = true;
-  };
-
   networking.firewall.allowedTCPPorts = [
     7071
     8082
