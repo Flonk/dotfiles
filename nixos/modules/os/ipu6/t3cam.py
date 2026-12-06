@@ -103,7 +103,7 @@ class Daemon:
 
         self.out = Gst.parse_launch(
             f"appsrc name=src is-live=true format=time do-timestamp=true caps={CAPS} "
-            f"! queue max-size-buffers=3 max-size-time=0 max-size-bytes=0 leaky=downstream ! v4l2sink name=sink device={DEVICE} sync=false"
+            f"! videoconvert ! video/x-raw,format=YUY2 ! queue max-size-buffers=3 max-size-time=0 max-size-bytes=0 leaky=downstream ! v4l2sink name=sink device={DEVICE} sync=false"
         )
         self.src = self.out.get_by_name("src")
         self.sink = self.out.get_by_name("sink")
