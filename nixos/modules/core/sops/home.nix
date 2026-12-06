@@ -77,7 +77,9 @@ let
     runtimeEnv = {
       T3_LOCAL_INSTALLATION = config.t3os.whoami.installation;
       T3_KNOCK = toString config.t3os.module.core.ssh.knockScript;
+      T3_ACCENT = config.t3os.module.desktop.stylix.accent;
     };
+    excludeShellChecks = [ "SC2016" ];
     text = builtins.readFile ./secrets.sh;
   };
 in
@@ -96,9 +98,27 @@ in
     t3os.cli.scripts = [
       {
         command = [ "secrets" ];
+        title = "Secrets overview";
+        script = pkgs.writeShellScript "secrets.sh" ''exec ${secretsCli}/bin/t3os-secrets list'';
+        usage = "Overview of every secret: grouped by file, with rotation order, last rotation, the installations a rotation deploys to and any rotation in progress.";
+      }
+      {
+        command = [ "secrets" "edit" ];
         title = "Browse and edit encrypted secrets";
         script = "${sopsFzf}/bin/t3os-sops";
         usage = "Browse and edit all sops-nix secrets in the dotfiles repository.";
+      }
+      {
+        command = [ "secrets" "show" ];
+        title = "Show one secret in detail";
+        script = pkgs.writeShellScript "secrets-show.sh" ''exec ${secretsCli}/bin/t3os-secrets show "$@"'';
+        usage = "`t3os secrets show NAME` shows the secret's file and key group, which installations use it at home or system level, the units that restart when it changes, its rotate steps and its rotation history.";
+      }
+      {
+        command = [ "secrets" "status" ];
+        title = "Rotations in progress and recent logs";
+        script = pkgs.writeShellScript "secrets-status.sh" ''exec ${secretsCli}/bin/t3os-secrets status'';
+        usage = "Lists rotations that stopped partway (rerun `t3os secrets rotate NAME` to continue) and the latest rotation logs in ~/.local/state/t3os/secrets/logs.";
       }
       {
         command = [ "secrets" "regenerate" ];
@@ -116,7 +136,7 @@ in
         command = [ "secrets" "rotate" ];
         title = "Rotate a secret end to end";
         script = pkgs.writeShellScript "secrets-rotate.sh" ''exec ${secretsCli}/bin/t3os-secrets rotate "$@"'';
-        usage = "`t3os secrets rotate [NAME]` runs the secret's new step, writes the values with sops, commits and pushes, deploys every installation that uses it (remote ones first) and runs the revoke step in the declared order. A failed rotation resumes from the failed step on the next run.";
+        usage = "`t3os secrets rotate [NAME]` prints the plan (targets, units that restart, steps) and asks before it starts. Then it creates new values, writes them with sops, commits and pushes, deploys every installation that uses the secret (remote ones first), checks value fingerprints on each target and runs the revoke step in the declared order, with a live line per step. `--dry-run` only prints the plan, `-y` skips the question, `-v` streams all output. Every run is logged; a failed rotation continues from the failed step next time.";
       }
     ];
   })

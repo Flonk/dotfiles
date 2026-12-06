@@ -15,7 +15,8 @@ pkgs.writeText "t3os-secrets-${kind}.json" (
     inherit kind;
     inherit (config.t3os.whoami) host;
     installation = if kind == "home" then config.t3os.whoami.installation else null;
-    uses = builtins.attrNames config.sops.secrets;
+    paths = lib.mapAttrs (_: s: s.path) config.sops.secrets;
+    restarts = lib.filterAttrs (_: u: u != [ ]) (lib.mapAttrs (_: s: s.restartUnits or [ ]) config.sops.secrets);
     secrets = lib.mapAttrs (name: s: {
       file = lib.removePrefix "./" (lib.path.removePrefix ../../.. s.file);
       rotate =
