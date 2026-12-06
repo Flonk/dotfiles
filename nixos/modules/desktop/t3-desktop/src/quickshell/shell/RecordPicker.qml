@@ -31,9 +31,13 @@ Scope {
     property bool titleFetched: false
 
     readonly property bool ready: frames >= 10
+    readonly property bool barCam: Theme.twitch && optLive && TwitchMode.mode !== "normal"
+    readonly property bool camActive: !barCam && (cam !== null || (phase === "pick" && shift && optCam))
+    property var camOutput: null
+    onCamActiveChanged: if (!camActive) frames = 0
     readonly property bool interactive: phase === "pick" || phase === "adjust"
     readonly property bool framed: phase === "adjust" || phase === "wait" || phase === "count"
-    readonly property bool focused: interactive || phase === "wait" || phase === "count"
+    readonly property bool focused: interactive || phase === "wait"
 
     function pick(path) {
         if (phase !== "") {
@@ -167,7 +171,7 @@ Scope {
     }
 
     function go() {
-        if (phase === "wait" && (cam === null || ready)) {
+        if (phase === "wait" && (cam === null || barCam || ready)) {
             phase = "count";
             count = 3;
             tick.restart();
@@ -210,7 +214,7 @@ Scope {
     Binding {
         target: TwitchMode
         property: "pickerCam"
-        value: camera.active
+        value: root.camActive
     }
 
     Binding {
@@ -295,20 +299,22 @@ Scope {
         id: devices
     }
 
-    CaptureSession {
-        id: capture
-        camera: Camera {
-            id: camera
-            cameraDevice: devices.videoInputs.find(d => !d.description.startsWith("Intel IPU6 ISYS")) ?? devices.defaultVideoInput
-            active: root.cam !== null || (root.phase === "pick" && root.shift && root.optCam)
-            onActiveChanged: if (!active) root.frames = 0
+    LazyLoader {
+        active: root.camActive
+
+        CaptureSession {
+            videoOutput: root.camOutput
+            camera: Camera {
+                cameraDevice: devices.videoInputs.find(d => !d.description.startsWith("Intel IPU6 ISYS")) ?? devices.defaultVideoInput
+                active: true
+            }
         }
     }
 
     Connections {
         target: root.sink
         function onVideoFrameChanged() {
-            if (camera.active && root.frames < 100)
+            if (root.camActive && root.frames < 100)
                 root.frames += 1;
         }
     }
@@ -422,7 +428,7 @@ Scope {
                 if (!owner)
                     return;
                 root.sink = vo.videoSink;
-                capture.videoOutput = vo;
+                root.camOutput = vo;
             }
             onVisibleChanged: if (visible) keys.forceActiveFocus()
 
@@ -635,7 +641,7 @@ Scope {
 
             Rectangle {
                 id: square
-                visible: !!win.c
+                visible: !!win.c && !root.barCam
                 x: win.c ? win.c.x : 0
                 y: win.c ? win.c.y : 0
                 width: win.c ? win.c.s : 0
@@ -651,7 +657,7 @@ Scope {
                     fillMode: VideoOutput.PreserveAspectCrop
                     clip: true
                     visible: root.ready
-                    transform: Scale { origin.x: vo.width / 2; xScale: -1 }
+                    transform: Scale { origin.x: vo.width / 2; xScale: TwitchMode.camLive ? -1 : 1 }
                 }
 
                 Label {
@@ -791,6 +797,7 @@ Scope {
                         spacing: 6
 
                         Pill {
+                            visible: !root.barCam
                             icon: root.optCam ? "\u{f0567}" : "\u{f0568}"
                             label: "webcam"
                             hint: "w"

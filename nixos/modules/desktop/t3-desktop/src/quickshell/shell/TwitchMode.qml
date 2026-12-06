@@ -69,6 +69,30 @@ Singleton {
         onTriggered: feed.running = true
     }
 
+    property bool camLive: false
+
+    Process {
+        id: camFeed
+        running: true
+        command: ["mosquitto_sub", "-h", "127.0.0.1", "-t", "webcam/state"]
+        stdout: SplitParser {
+            onRead: data => {
+                let s = null;
+                try {
+                    s = JSON.parse(data.trim());
+                } catch (e) {}
+                root.camLive = s?.state === "live";
+            }
+        }
+        onExited: camRetry.start()
+    }
+
+    Timer {
+        id: camRetry
+        interval: 5000
+        onTriggered: camFeed.running = true
+    }
+
     IpcHandler {
         target: "bar"
         function mode(m: string): string { return root.setMode(m); }

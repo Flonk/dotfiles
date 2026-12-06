@@ -30,13 +30,65 @@ Item {
         id: devices
     }
 
-    CaptureSession {
-        camera: Camera {
-            id: camera
-            cameraDevice: devices.videoInputs.find(d => !d.description.startsWith("Intel IPU6 ISYS")) ?? devices.defaultVideoInput
-            active: win.cameraOn && win.visible && !TwitchMode.pickerCam
+    readonly property bool wantCamera: cameraOn && visible && !TwitchMode.pickerCam
+    property bool cameraArmed: false
+    property int frames: 0
+
+    Component.onCompleted: if (wantCamera) arm.restart()
+
+    onWantCameraChanged: {
+        cameraArmed = false;
+        if (wantCamera)
+            arm.restart();
+        else
+            arm.stop();
+    }
+
+    Timer {
+        id: arm
+        interval: 500
+        onTriggered: {
+            win.frames = 0;
+            win.cameraArmed = true;
+            watchdog.restart();
         }
-        videoOutput: vo
+    }
+
+    Timer {
+        id: watchdog
+        interval: 4000
+        onTriggered: {
+            if (win.wantCamera && win.frames === 0) {
+                win.cameraArmed = false;
+                arm.restart();
+            }
+        }
+    }
+
+    LazyLoader {
+        active: win.wantCamera && win.cameraArmed
+
+        CaptureSession {
+            camera: Camera {
+                cameraDevice: devices.videoInputs.find(d => !d.description.startsWith("Intel IPU6 ISYS")) ?? devices.defaultVideoInput
+                active: true
+                onErrorOccurred: Qt.callLater(() => {
+                    if (win.wantCamera) {
+                        win.cameraArmed = false;
+                        arm.restart();
+                    }
+                })
+            }
+            videoOutput: vo
+        }
+    }
+
+    Connections {
+        target: vo.videoSink
+        function onVideoFrameChanged() {
+            if (win.frames < 10)
+                win.frames += 1;
+        }
     }
 
     Rectangle {
@@ -48,7 +100,7 @@ Item {
 
         Label {
             anchors.centerIn: parent
-            text: !win.cameraOn ? "camera off" : camera.active ? "camera warming up" : "camera busy"
+            text: !win.cameraOn ? "camera off" : TwitchMode.pickerCam ? "camera busy" : "camera warming up"
             color: T3.cream
             opacity: 0.5
         }
@@ -58,7 +110,7 @@ Item {
             anchors.fill: parent
             fillMode: VideoOutput.PreserveAspectCrop
             clip: true
-            transform: Scale { origin.x: vo.width / 2; xScale: -1 }
+            transform: Scale { origin.x: vo.width / 2; xScale: TwitchMode.camLive ? -1 : 1 }
         }
     }
 
