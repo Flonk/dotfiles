@@ -128,6 +128,15 @@ run_step() {
   fi
 }
 
+quiet() {
+  local log rc=0
+  log=$(mktemp)
+  "$@" >"$log" 2>&1 || rc=$?
+  [ "$rc" = 0 ] || tail -n 40 "$log" >&2
+  rm -f "$log"
+  return "$rc"
+}
+
 deploy() {
   local inst user ip knock local_inst="${T3_LOCAL_INSTALLATION:-}" remote=() mine=0
   while read -r inst; do
@@ -144,11 +153,11 @@ deploy() {
     }
     echo "→ deploying $inst ($user@$ip)"
     [ "$knock" = true ] && [ -n "${T3_KNOCK:-}" ] && "$T3_KNOCK" "$ip" >/dev/null
-    ssh -o BatchMode=yes "$user@$ip" 'cd ~/repos/personal/dotfiles && git pull --ff-only -q && cd nixos && t3os rebuild' >/dev/null
+    quiet ssh -o BatchMode=yes "$user@$ip" 'cd ~/repos/personal/dotfiles && git pull --ff-only -q && cd nixos && t3os rebuild'
   done
   if [ "$mine" = 1 ]; then
     echo "→ deploying $local_inst (here)"
-    t3os rebuild >/dev/null
+    quiet t3os rebuild
   fi
 }
 

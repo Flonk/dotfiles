@@ -93,6 +93,7 @@ in
   (lib.mkIf cfg.push.enable {
     t3os.secrets.ntfy-token = {
       file = ./secrets/ntfy.json;
+      sops.restartUnits = [ "t3bus-ntfy-forward.service" ];
       rotate = {
         group = [
           "ntfy-token"
@@ -110,7 +111,10 @@ in
         '';
       };
     };
-    t3os.secrets.ntfy-env.file = ./secrets/ntfy.json;
+    t3os.secrets.ntfy-env = {
+      file = ./secrets/ntfy.json;
+      sops.restartUnits = [ "ntfy-sh.service" ];
+    };
 
     services.ntfy-sh = {
       enable = true;

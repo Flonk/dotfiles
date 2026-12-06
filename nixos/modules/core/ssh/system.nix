@@ -30,6 +30,7 @@ in
     };
     t3os.secrets.fwknop-hmac.file = ./secrets/fwknop.json;
 
+    sops.templates."fwknop-access.conf".restartUnits = [ "fwknopd.service" ];
     sops.templates."fwknop-access.conf".content = ''
       SOURCE ANY
       KEY_BASE64 ${config.sops.placeholder.fwknop-key}
