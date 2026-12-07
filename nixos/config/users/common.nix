@@ -21,6 +21,7 @@
     ../../modules/ai/copilot-cli/home.nix
     ../../modules/ai/pi/home.nix
     ../../modules/ai/agents/home.nix
+    ../../modules/ai/herdr/home.nix
 
     ../../modules/development/gh/home.nix
     ../../modules/development/lean/home.nix

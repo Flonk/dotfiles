@@ -56,6 +56,7 @@
       "claude-code".enable = true;
       "copilot-cli".enable = true;
       pi.enable = true;
+      herdr.enable = true;
     };
     development = {
       gh.enable = true;

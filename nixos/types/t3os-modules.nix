@@ -4,6 +4,7 @@
     ../modules/ai/copilot-cli/options.nix
     ../modules/ai/pi/options.nix
     ../modules/ai/agents/options.nix
+    ../modules/ai/herdr/options.nix
 
     ../modules/assorted/avahi/options.nix
 
