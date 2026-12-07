@@ -19,6 +19,16 @@ in
       fi
     '';
 
+    home.activation.herdrCopilotIntegration = lib.hm.dag.entryAfter [ "linkGeneration" ] ''
+      if [ -d "$HOME/.copilot" ]; then
+        run ${herdr}/bin/herdr integration install copilot >/dev/null
+        run ${pkgs.gnused}/bin/sed -i \
+          -e 's|command -v python3 |command -v ${pkgs.python3}/bin/python3 |' \
+          -e 's|^\(HERDR_HOOK_INPUT_FILE="$hook_input_file"\) python3 -|\1 ${pkgs.python3}/bin/python3 -|' \
+          "$HOME/.copilot/hooks/herdr-agent-state.sh"
+      fi
+    '';
+
     xdg.configFile."herdr/config.toml" = {
       force = true;
       source = toml.generate "herdr-config.toml" {
