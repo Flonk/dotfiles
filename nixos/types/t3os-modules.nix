@@ -3,6 +3,7 @@
     ../modules/ai/claude-code/options.nix
     ../modules/ai/copilot-cli/options.nix
     ../modules/ai/pi/options.nix
+    ../modules/ai/agents/options.nix
 
     ../modules/assorted/avahi/options.nix
 
@@ -12,7 +13,6 @@
     ../modules/core/git/options.nix
     ../modules/core/keyring/options.nix
     ../modules/core/t3os-scripts/options.nix
-    ../modules/core/agents/options.nix
     ../modules/core/sops/options.nix
     ../modules/core/ssh/options.nix
     ../modules/core/zsh/options.nix

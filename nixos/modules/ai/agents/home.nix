@@ -8,7 +8,7 @@ let
   agents = config.t3os.agents;
   installation = config.t3os.whoami.installation;
   home = config.home.homeDirectory;
-  claude = import ../../ai/claude-code/package.nix { inherit pkgs; };
+  claude = import ../claude-code/package.nix { inherit pkgs; };
   agentState = pkgs.writeShellScript "t3-agent-state" ''
     cat >/dev/null
     [ -n "''${T3_AGENT:-}" ] || exit 0
