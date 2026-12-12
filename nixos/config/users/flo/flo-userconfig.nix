@@ -82,7 +82,6 @@
         vectorcraft.enable = true;
       };
       spotify.enable = true;
-      reaper.enable = true;
     };
     os = {
       "network-scripts".enable = true;
