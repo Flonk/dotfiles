@@ -8,6 +8,8 @@ I use NixOS with Hyprland (hy3) and quickshell. App launcher is vicinae.
 
 ![screenshot](./nixos/assets/screenshots/screen3.png)
 
+[![t3os demo video](https://img.youtube.com/vi/fHyf8a8kSo0/maxresdefault.jpg)](https://www.youtube.com/watch?v=fHyf8a8kSo0)
+
 ## New Machine
 
 Are you on a new machine? Run `bootstrap/bootstrap.sh`.
