@@ -1,0 +1,7 @@
+assets/keys/
+node_modules/
+.direnv/
+.vscode/
+obsidian/
+__pycache__/
+*.pyc

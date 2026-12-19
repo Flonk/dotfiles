@@ -1,0 +1,45 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>t3-desktop design system</title>
+<link rel="stylesheet" href="ds.css">
+</head>
+<body>
+<aside id="panel">
+  <nav class="pages"><a href="./">Desktop</a><a href="overview.html" class="on">Overview</a><a href="sb.html">Components</a></nav>
+  <h1>T3 design system</h1>
+  <div id="status">loading…</div>
+  <div id="fields"></div>
+</aside>
+
+<main>
+  <section>
+    <h2>Bar</h2>
+    <label class="cap" style="display:inline-flex;gap:6px;align-items:center;margin-bottom:10px">width <select id="bar-width"><option>fit</option><option>1920</option><option>2560</option></select></label>
+    <div id="bars" style="display:flex;flex-direction:column;gap:32px;overflow-x:auto;padding-bottom:28px"></div>
+  </section>
+
+  <section>
+    <h2>Colour</h2>
+    <p class="note">Every colour the bar and hy3 windows use. Terminal text colours live in their own <code>terminal</code> group and are not part of the palette.</p>
+    <div id="swatches"></div>
+  </section>
+
+  <section>
+    <h2>Type</h2>
+    <p class="note">Departure Mono for every label, uppercase and tracked, on whole pixels. Notification descriptions use the notify font.</p>
+    <div id="type"></div>
+  </section>
+
+  <section>
+    <h2>hy3</h2>
+    <p class="note">Tab groups and borders. Only the selected tab of the focused group is accent; every other tab is black with accent text, red when urgent. The window border is accent when focused and chrome.border otherwise.</p>
+    <div class="row" id="hy3"></div>
+  </section>
+</main>
+<pre id="error"></pre>
+<script type="module" src="ds.js"></script>
+</body>
+</html>

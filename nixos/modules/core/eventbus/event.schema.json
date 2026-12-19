@@ -1,0 +1,18 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "t3bus/event",
+  "title": "t3bus event",
+  "description": "Every live event on the t3bus is one of these, rendered by `t3os bus emit` from a declaration in t3os.bus.messages (`t3os bus messages` lists them). Topics declared as state or command carry bare values instead.",
+  "type": "object",
+  "required": ["timestamp", "source", "level", "description"],
+  "properties": {
+    "timestamp": { "type": "string", "format": "date-time", "description": "RFC 3339 with offset, when it happened" },
+    "source": { "type": "string", "description": "who emitted it, e.g. t3cron, claude/flo-chonkler-opus, cli" },
+    "level": { "enum": ["error", "warn", "info", "http", "verbose", "debug", "silly"], "description": "npm log level, rendered from the declaration" },
+    "description": { "type": "string", "description": "one human-readable line, rendered from the declaration's text" },
+    "detail": { "type": "string", "description": "optional short second line, rendered from the declaration's detail" },
+    "icon": { "type": "string", "description": "optional nerd font glyph, rendered from the declaration's icon" },
+    "data": { "type": "object", "description": "the fields the declaration lists, checked against their types" }
+  },
+  "additionalProperties": false
+}

@@ -1,0 +1,71 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>t3-desktop</title>
+<link rel="stylesheet" href="ds.css">
+<style>
+  html, body { margin: 0; height: 100%; overflow: hidden; background: #000; }
+  body { display: grid; place-items: center; grid-template-columns: none; }
+</style>
+</head>
+<body>
+<div id="desktop"></div>
+<pre id="error"></pre>
+<script type="module">
+import { state, boot, live, showError } from './core.js';
+import { desktop, captureOverlay } from './components.js';
+
+const params = new URLSearchParams(location.search);
+const fixed = params.get('screen')?.match(/^(\d+)x(\d+)$/);
+let stage = ['preview', 'live'].includes(params.get('stage')) ? params.get('stage') : null;
+let capture = null;
+const HELD = { Shift: 'shift', Control: 'ctrl', Alt: 'alt', Meta: 'meta', Super: 'meta', OS: 'meta', Enter: 'enter' };
+
+function draw() {
+  if (!state.tokens) return;
+  const width = fixed ? Number(fixed[1]) : window.innerWidth;
+  const height = fixed ? Number(fixed[2]) : window.innerHeight;
+  const next = desktop({ width, height, stage });
+  next.id = 'desktop';
+  next.addEventListener('capture-open', () => { capture = capture ? null : { mode: 'shot' }; draw(); });
+  if (capture && stage !== 'live') {
+    const ov = captureOverlay(capture);
+    ov.addEventListener('capture', e => {
+      const st = e.detail;
+      capture = { ...st };
+      if (st.live) { capture = null; stage = 'live'; draw(); return; }
+      const want = st.mode === 'twitch' ? 'preview' : null;
+      if (want !== stage) { stage = want; draw(); }
+    });
+    next.append(ov);
+  }
+  document.getElementById('desktop').replaceWith(next);
+}
+
+function close() {
+  if (stage === 'live' || capture) { capture = null; stage = null; draw(); }
+}
+
+document.addEventListener('keydown', e => {
+  if (e.key === 'Escape') { close(); return; }
+  if (!capture || (e.target.tagName === 'INPUT' && e.key !== 'Enter')) return;
+  if (e.key === 'Enter' && capture.mode === 'twitch') { capture = null; stage = 'live'; draw(); return; }
+  const k = HELD[e.key];
+  if (k && capture.held !== k) { capture.held = k; draw(); }
+});
+document.addEventListener('keyup', e => {
+  if (capture && HELD[e.key] && capture.held) { capture.held = ''; draw(); }
+});
+
+let timer = null;
+window.addEventListener('resize', () => { clearTimeout(timer); timer = setTimeout(draw, 120); });
+
+boot().then(() => {
+  draw();
+  live({ tokens: draw });
+}).catch(showError);
+</script>
+</body>
+</html>

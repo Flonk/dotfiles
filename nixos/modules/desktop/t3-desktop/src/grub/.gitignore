@@ -1,0 +1,5 @@
+*.png
+*.pf2
+theme.txt
+
+.venv/

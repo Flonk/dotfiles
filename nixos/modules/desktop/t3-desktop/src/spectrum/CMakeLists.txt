@@ -1,0 +1,8 @@
+cmake_minimum_required(VERSION 3.16)
+project(t3os-spectrum LANGUAGES CXX)
+set(CMAKE_CXX_STANDARD 20)
+set(CMAKE_CXX_STANDARD_REQUIRED ON)
+add_subdirectory(libbalaclava)
+add_executable(t3os-spectrum main.cpp)
+target_link_libraries(t3os-spectrum PRIVATE balaclava_lib)
+install(TARGETS t3os-spectrum)

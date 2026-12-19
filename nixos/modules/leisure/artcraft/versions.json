@@ -1,0 +1,14 @@
+{
+  "filmcraft": {
+    "version": "0.21.0",
+    "hash": "sha256-NHm1QTJfDOtjU6gyKvhbbk8U/gNfMiGQkG+NPPijuaU="
+  },
+  "photocraft": {
+    "version": "0.23.1",
+    "hash": "sha256-BXR7PlJ+HgoMHeOZcDYc84yPyn6NPjYB7yCC+w5t0X8="
+  },
+  "vectorcraft": {
+    "version": "0.25.2",
+    "hash": "sha256-KiDo2H95zOlrJtHt7z5e70Sq+lpoe120KXXdRGXc5Tk="
+  }
+}

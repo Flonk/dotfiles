@@ -1,0 +1,96 @@
+default:
+    @just --list
+
+fmt:
+    nix fmt
+
+dev tab="desktop":
+    nix-shell --run "bash dev/run.sh {{tab}}"
+
+qs-run:
+    quickshell --path ./src/quickshell/shell
+
+qs-dev:
+    watchexec -r -w ./src/quickshell/shell -e qml,js,ts,css,json,yaml,yml -- quickshell --path ./src/quickshell/shell
+
+grub-dev resolution="1920x1080":
+    cd src/grub && bash preview.sh {{resolution}}
+
+shader-dev:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    just shader-build
+    watchexec -w ./src/quickshell/lockscreen/shaders/scenes/yamp -w ./src/quickshell/lockscreen/qt_preamble.glsl -e glsl,qml -- \
+        just shader-build &
+    trap 'kill $! 2>/dev/null' EXIT
+    SHADER_DEV=1 quickshell --path ./src/quickshell/shell/preview.qml
+
+shader-preview:
+    just shader-build
+    quickshell --path ./src/quickshell/shell/preview.qml
+
+shader-build:
+    ./src/quickshell/lockscreen/convert-shaders.sh
+
+gen-sky:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    font=$(nix-build '<nixpkgs>' -A montserrat --no-out-link)/share/fonts/ttf/Montserrat-SemiBold.ttf
+    emoji=$(nix-build '<nixpkgs>' -A noto-fonts-color-emoji --no-out-link)/share/fonts/noto/NotoColorEmoji.ttf
+    data=$(mktemp -d)
+    for f in stars.6.json constellations.lines.json constellations.json; do
+        curl -sfL -o "$data/$f" "https://raw.githubusercontent.com/ofrohn/d3-celestial/master/data/$f"
+    done
+    cd ./src/quickshell/lockscreen/shaders/scenes/yamp
+    nix-shell -p "python3.withPackages(p: [p.pillow p.numpy])" --run "python3 gen_sky.py $data $font $emoji"
+
+gen-maps *only:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    font=$(nix-build '<nixpkgs>' -A montserrat --no-out-link)/share/fonts/ttf/Montserrat-SemiBold.ttf
+    cd ./src/quickshell/lockscreen/shaders/scenes/yamp
+    nix-shell -p "python3.withPackages(p: [p.pillow p.numpy p.scipy p.shapely])" --run "python3 gen_maps.py ${XDG_CACHE_HOME:-$HOME/.cache}/t3-desktop-osm $font {{only}}"
+
+gen-flapfont:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    font=$(nix-build '<nixpkgs>' -A montserrat --no-out-link)/share/fonts/ttf/Montserrat-SemiBold.ttf
+    cd ./src/quickshell/lockscreen/shaders/scenes/yamp
+    nix-shell -p "python3.withPackages(p: [p.pillow p.numpy p.scipy])" --run "python3 gen_flapfont.py $font"
+
+gen-labels:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    rsfs=$(nix-build '<nixpkgs>' -A texlivePackages.rsfs --no-out-link)/fonts/type1/public/rsfs/rsfs10.pfb
+    lmmath=$(nix-build '<nixpkgs>' -A lmmath --no-out-link)/share/fonts/opentype/latinmodern-math.otf
+    cd ./src/quickshell/lockscreen/shaders/scenes/yamp
+    nix-shell -p "python3.withPackages(p: [p.pillow p.numpy p.scipy])" --run "python3 gen_labels.py $rsfs $lmmath"
+
+gen-conveyor:
+    cd ./src/quickshell/lockscreen/shaders/scenes/yamp && nix-shell -p "python3.withPackages(p: [p.moderngl p.numpy])" --run "python3 gen_conveyor.py"
+
+gen-scope:
+    cd ./src/quickshell/lockscreen/shaders/scenes/yamp && nix-shell -p "python3.withPackages(p: [p.pillow p.numpy p.scikit-image])" --run "python3 gen_scope.py"
+
+shader-clean:
+    rm -rf ./src/quickshell/shell/shaders/
+
+bake-chrome accent="#1d9eb6":
+    nix-shell -p "python3.withPackages(p: [p.numpy p.pillow])" --run "python3 -I dev/bake-chrome.py '{{accent}}' src/quickshell/shell/chrome/gradient.png src/quickshell/shell/chrome/palette.json"
+
+web port="8642":
+    mkdir -p dev/web/fonts && cp -f "$(nix-build '<nixpkgs>' -A departure-mono --no-out-link)"/share/fonts/woff2/*.woff2 dev/web/fonts/ && chmod u+w dev/web/fonts/*
+    cp -f "$(nix-build '<nixpkgs>' -A ibm-plex --no-out-link)"/share/fonts/truetype/IBMPlexMono-Regular.ttf dev/web/fonts/ && chmod u+w dev/web/fonts/*
+    nix-shell -p nodejs --run "node dev/web/server.mjs {{port}}"
+
+sound-dev:
+    cd src/sound && node --watch server.mjs
+
+gen-haze-sky:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    data=$(mktemp -d)
+    for f in stars.6.json constellations.lines.json; do
+        curl -sfL -o "$data/$f" "https://raw.githubusercontent.com/ofrohn/d3-celestial/master/data/$f"
+    done
+    nix-shell -p python3 --run "python3 src/quickshell/haze_sky.py $data src/quickshell/shell/SkyData.js"

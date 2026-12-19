@@ -1,0 +1,60 @@
+{ ... }:
+{
+  config.t3os = {
+    whoami.host = "chonkler";
+    host = {
+      adminUser = "flo";
+      motd.command = "fortune | cowsay";
+
+      primaryMonitor = {
+        width = 1920;
+        height = 1200;
+        hz = 60;
+      };
+    };
+
+    module = {
+      assorted = {
+        avahi.enable = false;
+      };
+      core.eventbus = {
+        enable = true;
+        upstream = "claude-hetzner";
+      };
+      desktop = {
+        audio = {
+          enable = true;
+          defaultAudioSink = "alsa_output.pci-0000_00_1f.3-platform-sof_sdw.HiFi__Speaker__sink";
+          headphoneSink = "alsa_output.pci-0000_00_1f.3-platform-sof_sdw.HiFi__Headphones__sink";
+          easyeffects = {
+            enable = true;
+            db = ./cache/easyeffects/db;
+          };
+        };
+        t3-desktop.enable = true;
+        hyprland.enable = true;
+        stylix = {
+          enable = true;
+          accent = "#f25a24";
+        };
+      };
+      development = {
+        dnsmasq.enable = true;
+        qemu.enable = true;
+      };
+      os = {
+        # IPU6 webcam — uses in-tree intel_cvs since 7.2 (see obsidian://claude/video-setup).
+        ipu6.enable = true;
+        memory-pressure.enable = true;
+        powersaver.enable = true;
+      };
+      projects = {
+        andamp = {
+          enable = true;
+          CEFKM = true;
+          CEIFRS = true;
+        };
+      };
+    };
+  };
+}
