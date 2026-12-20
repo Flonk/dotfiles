@@ -71,6 +71,11 @@ in
       };
     })
     (lib.mkIf cfg.enable {
+      programs.ssh.settings."ssh.dev.azure.com" = {
+        IdentityFile = "~/.ssh/id_rsa";
+        KexAlgorithms = "+diffie-hellman-group14-sha256,diffie-hellman-group16-sha512,diffie-hellman-group-exchange-sha256";
+      };
+
       systemd.user.services.andamp-mutex-watch = {
         Unit.Description = "Publish the crdp mutex state onto the bus";
         Service = {

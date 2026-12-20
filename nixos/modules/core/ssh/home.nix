@@ -6,6 +6,8 @@
 }:
 
 let
+  sshHosts = lib.filterAttrs (_: h: h ? user && h ? ip) (lib.importJSON ../../../.registry.json);
+
   pickHost = pkgs.writeShellScript "t3os-ssh-pick.sh" ''
     set -euo pipefail
 
@@ -64,7 +66,6 @@ let
     ip=$(echo "$selected" | cut -f3)
     host=$(echo "$selected" | cut -f1)
 
-    [[ $(echo "$selected" | cut -f4) == true ]] && ${knock} "$ip"
 
     echo "Connecting to $host ($user@$ip)..."
     exec ${pkgs.openssh}/bin/ssh "$user@$ip"
@@ -89,7 +90,6 @@ let
     fi
     ${pkgs.git}/bin/git push
 
-    [[ $(echo "$selected" | cut -f4) == true ]] && ${knock} "$ip"
 
     echo "→ Rebuilding $installation on $ip..."
     exec ${pkgs.openssh}/bin/ssh -t "$user@$ip" \
@@ -99,6 +99,26 @@ in
 {
   config = lib.mkIf config.t3os.module.core.ssh.enable {
     t3os.module.core.ssh.knockScript = knock;
+
+    programs.ssh = {
+      enable = true;
+      enableDefaultConfig = false;
+      includes = [ "config.local" ];
+      settings =
+        lib.mapAttrs (name: h: {
+          header = "Host " + lib.concatStringsSep " " ([ name ] ++ lib.optional (h ? suffix) h.suffix);
+          HostName = h.ip;
+          User = h.user;
+        }) sshHosts
+        // lib.mapAttrs' (
+          name: h:
+          lib.nameValuePair "knock-${name}" (
+            lib.hm.dag.entryAfter (lib.attrNames sshHosts) {
+              header = ''Match host ${h.ip} exec "${knock} %h >/dev/null 2>&1"'';
+            }
+          )
+        ) (lib.filterAttrs (_: h: h.knock or false) sshHosts);
+    };
 
     t3os.secrets = lib.mkIf sops {
       fwknop-key.file = ./secrets/fwknop.json;

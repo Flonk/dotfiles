@@ -308,18 +308,13 @@ step_commit() {
 }
 
 ssh_target() {
-  local inst=$1 user ip knock
+  local inst=$1 user ip
   user=$(jq -r --arg i "$inst" '.[$i].user // empty' "$flake/.registry.json")
   ip=$(jq -r --arg i "$inst" '.[$i].ip // empty' "$flake/.registry.json")
-  knock=$(jq -r --arg i "$inst" '.[$i].knock // false' "$flake/.registry.json")
   [ -n "$user" ] && [ -n "$ip" ] || {
     echo "no ssh entry for $inst in .registry.json"
     return 1
   }
-  if [ "$knock" = true ] && [ -n "${T3_KNOCK:-}" ]; then
-    echo "→ knocking on $ip"
-    "$T3_KNOCK" "$ip" >/dev/null
-  fi
   ssh_dest="$user@$ip"
 }
 

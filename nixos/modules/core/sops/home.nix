@@ -76,7 +76,6 @@ let
     ];
     runtimeEnv = {
       T3_LOCAL_INSTALLATION = config.t3os.whoami.installation;
-      T3_KNOCK = toString config.t3os.module.core.ssh.knockScript;
       T3_ACCENT = config.t3os.module.desktop.stylix.accent;
     };
     excludeShellChecks = [ "SC2016" ];

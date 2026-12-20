@@ -483,7 +483,7 @@ in
           exec t3os agent attach t3os
         fi
         reg="$HOME/repos/personal/dotfiles/nixos/.registry.json"
-        pick='[.value.user, .value.ip, (.value.knock // false | tostring)] | @tsv'
+        pick='[.value.user, .value.ip] | @tsv'
         host=$(${pkgs.jq}/bin/jq -r --arg h "$x" "to_entries[] | select(.value.ip != null and (.key | endswith(\"-\" + \$h))) | $pick" "$reg" | head -1)
         name=t3os
         if [ -z "$host" ]; then
@@ -498,8 +498,7 @@ in
           echo "no agent named $x" >&2
           exit 1
         fi
-        IFS=$'\t' read -r user ip knock <<<"$host"
-        ${lib.optionalString (config.t3os.module.core.ssh.knockScript != null) ''[ "$knock" = true ] && ${config.t3os.module.core.ssh.knockScript} "$ip"''}
+        IFS=$'\t' read -r user ip <<<"$host"
         exec ssh -t "$user@$ip" "t3os agent attach $name"
       '';
       help = "exec t3os agent attach t3os";
