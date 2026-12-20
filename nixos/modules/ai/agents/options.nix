@@ -10,7 +10,7 @@ in
 {
   options.t3os.agents = mkOption {
     default = { };
-    description = "Claude agents, declared by modules or configs. Each publishes agent/<installation>-<name>/{meta,state,subagents,event} on the bus.";
+    description = "Claude agents, declared by modules or configs. Each publishes agent/<name>-<whoami.suffix>/{meta,state} on the bus (just <name> on a host without a suffix).";
     type = types.attrsOf (
       types.submodule (
         { name, ... }:
@@ -35,9 +35,9 @@ in
               description = "Working directory; defaults to ~/.local/state/t3os/agents/<name>.";
             };
             prompt = mkOption {
-              type = types.str;
+              type = types.lines;
               default = "";
-              description = "Appended to the system prompt.";
+              description = "Appended to the system prompt. Several definitions are joined, so a host can extend an agent's prompt.";
             };
             commands = mkOption {
               type = types.nullOr (types.listOf (types.strMatching "[a-z0-9][a-z0-9 -]*"));
@@ -90,14 +90,14 @@ in
       icon = "󰚩";
       examples = [
         {
-          topic = "agent/claude-hetzner-opus/meta";
+          topic = "agent/hetzner-hznr/meta";
           data = {
             name = "opus";
             installation = "claude-hetzner";
             model = "opus";
             mode = "remote";
             description = "general agent on hetzner";
-            icon = "HZNER";
+            icon = "HZNR";
             full = true;
           };
         }
@@ -159,14 +159,14 @@ in
           };
         }
         {
-          topic = "agent/claude-hetzner-opus/state";
+          topic = "agent/hetzner-hznr/state";
           data = {
             state = "waiting";
             subagents = 0;
           };
         }
         {
-          topic = "agent/claude-hetzner-opus/state";
+          topic = "agent/hetzner-hznr/state";
           data = {
             state = "offline";
             subagents = 0;

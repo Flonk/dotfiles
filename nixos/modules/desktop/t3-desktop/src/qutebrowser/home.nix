@@ -291,7 +291,7 @@ in
               return tb.mapTo(self._win, QPoint(0, tb.height())).y()
 
           def paintEvent(self, e):
-              if self._win.isFullScreen():
+              if self._win.isFullScreen() or getattr(self._win, "_gx_alone", False):
                   return
               b = _GX_BORDER
               w, h = self.width(), self.height()
@@ -324,7 +324,7 @@ in
 
 
       def _gx_margins(win):
-          b = 0 if win.isFullScreen() else _GX_BORDER
+          b = 0 if win.isFullScreen() or getattr(win, "_gx_alone", False) else _GX_BORDER
           win._vbox.setContentsMargins(0, 0, 0, b)
           stack = win.tabbed_browser.widget.findChild(QWidget, "qt_tabwidget_stackedwidget")
           if stack is not None:
@@ -383,7 +383,78 @@ in
               tb.update()
               w._gx_frame.update()
 
+      def _gx_hypr(name):
+          sig = _gx_os.environ.get("HYPRLAND_INSTANCE_SIGNATURE")
+          run = _gx_os.environ.get("XDG_RUNTIME_DIR")
+          return _gx_os.path.join(run, "hypr", sig, name) if sig and run else None
+
+      def _gx_clients():
+          import json, socket
+          path = _gx_hypr(".socket.sock")
+          if path is None:
+              return []
+          try:
+              with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as s:
+                  s.settimeout(0.5)
+                  s.connect(path)
+                  s.sendall(b"j/clients")
+                  data = b""
+                  while chunk := s.recv(65536):
+                      data += chunk
+              return json.loads(data)
+          except (OSError, ValueError):
+              return []
+
+      def _gx_alone_update():
+          clients = _gx_clients()
+          if not clients:
+              return
+          pid = _gx_os.getpid()
+          tiled = {}
+          for c in clients:
+              if c.get("mapped", True) and not c.get("hidden") and not c.get("floating"):
+                  ws = c["workspace"]["id"]
+                  tiled[ws] = tiled.get(ws, 0) + 1
+          mine = [c for c in clients if c.get("pid") == pid]
+          for w in QApplication.topLevelWidgets():
+              if type(w).__name__ != "MainWindow" or getattr(w, "_gx_frame", None) is None:
+                  continue
+              match = [c for c in mine if c.get("title") == w.windowTitle()] or mine[:1]
+              alone = bool(match) and not match[0].get("floating") and tiled.get(match[0]["workspace"]["id"], 0) == 1
+              if alone != getattr(w, "_gx_alone", False):
+                  w._gx_alone = alone
+                  _gx_margins(w)
+                  w._gx_frame.update()
+
+      def _gx_listen():
+          from qutebrowser.qt.network import QLocalSocket
+          from qutebrowser.qt.core import QTimer
+          app = QApplication.instance()
+          path = _gx_hypr(".socket2.sock")
+          if app is None or path is None:
+              return
+          old = getattr(app, "_gx_hypr_events", None)
+          if old is not None:
+              old.abort()
+              old.deleteLater()
+          sock = QLocalSocket(app)
+          app._gx_hypr_events = sock
+          later = QTimer(sock)
+          later.setSingleShot(True)
+          later.setInterval(40)
+          later.timeout.connect(_gx_alone_update)
+          relevant = (b"openwindow>>", b"closewindow>>", b"movewindow", b"changefloatingmode>>", b"workspace", b"fullscreen>>", b"activewindowv2>>")
+          def read():
+              while sock.canReadLine():
+                  if bytes(sock.readLine()).startswith(relevant):
+                      later.start()
+          sock.readyRead.connect(read)
+          sock.disconnected.connect(lambda: QTimer.singleShot(2000, _gx_listen))
+          sock.connectToServer(path)
+          later.start()
+
       _gx_sync()
+      _gx_listen()
       from qutebrowser.qt.core import QTimer as _gx_timer
       _gx_timer.singleShot(0, _gx_sync)
 

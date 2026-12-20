@@ -61,7 +61,7 @@ let
     text = builtins.readFile ./guard.sh;
   };
   hook = command: [ { hooks = [ { type = "command"; inherit command; } ]; } ];
-  bus = name: "${installation}-${name}";
+  bus = name: if config.t3os.whoami.suffix == "" then name else "${name}-${config.t3os.whoami.suffix}";
   cwdOf = name: a: if a.cwd == null then "${home}/.local/state/t3os/agents/${name}" else a.cwd;
   restricted = a: a.commands != null;
   settingsFor =
@@ -169,6 +169,7 @@ let
       pkgs.jq
       pkgs.util-linux
       pkgs.coreutils
+      pkgs.tmux
     ];
     runtimeEnv.T3OS_AGENTS = "${registry}";
     text = builtins.readFile ./agent.sh;
@@ -214,6 +215,7 @@ let
         ${agentState} offline </dev/null
       fi
     '';
+  tmuxFor = name: "${pkgs.tmux}/bin/tmux -L t3-agent-${name}";
   launcher =
     name: a:
     let
@@ -224,7 +226,9 @@ let
     pkgs.writeShellScript "t3-agent-${name}-run" ''
       mkdir -p ${lib.escapeShellArg (cwdOf name a)}
       cd ${lib.escapeShellArg (cwdOf name a)}
-      exec ${pkgs.util-linux}/bin/script -q -c ${inner} /dev/null
+      ${tmuxFor name} kill-server 2>/dev/null || true
+      ${tmuxFor name} new-session -d -s ${name} -x 200 -y 50 ${inner}
+      while ${tmuxFor name} has-session -t ${name} 2>/dev/null; do sleep 5; done
     '';
 in
 {
@@ -294,6 +298,7 @@ in
                 ];
                 ExecStartPre = "${pkgs.coreutils}/bin/sleep ${toString (i * 15)}";
                 ExecStart = "${launcher name a}";
+                ExecStop = "${tmuxFor name} kill-server";
                 ExecStopPost = "${agentState} offline";
                 Restart = "on-failure";
                 RestartSec = "5s";

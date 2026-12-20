@@ -474,7 +474,34 @@ in
     ++ lib.mapAttrsToList pkgs.writeShellScriptBin config.t3os.cli.aliases;
 
     t3os.cli.aliases = {
-      chat = ''exec t3os agent attach "''${1:-t3os}"'';
+      chat = ''
+        x=''${1:-t3os}
+        if t3os agent list | ${pkgs.gawk}/bin/awk '{ print $1 }' | grep -qx -- "$x"; then
+          exec t3os agent attach "$x"
+        fi
+        if [ "$x" = ${lib.escapeShellArg config.t3os.whoami.host} ]; then
+          exec t3os agent attach t3os
+        fi
+        reg="$HOME/repos/personal/dotfiles/nixos/.registry.json"
+        pick='[.value.user, .value.ip, (.value.knock // false | tostring)] | @tsv'
+        host=$(${pkgs.jq}/bin/jq -r --arg h "$x" "to_entries[] | select(.value.ip != null and (.key | endswith(\"-\" + \$h))) | $pick" "$reg" | head -1)
+        name=t3os
+        if [ -z "$host" ]; then
+          name=''${x%-*}
+          suffix=''${x##*-}
+          if [ "$name" != "$x" ] && [ "$suffix" = ${lib.escapeShellArg config.t3os.whoami.suffix} ]; then
+            exec t3os agent attach "$name"
+          fi
+          [ "$name" = "$x" ] || host=$(${pkgs.jq}/bin/jq -r --arg s "$suffix" "to_entries[] | select(.value.suffix == \$s and .value.ip != null) | $pick" "$reg" | head -1)
+        fi
+        if [ -z "$host" ]; then
+          echo "no agent named $x" >&2
+          exit 1
+        fi
+        IFS=$'\t' read -r user ip knock <<<"$host"
+        ${lib.optionalString (config.t3os.module.core.ssh.knockScript != null) ''[ "$knock" = true ] && ${config.t3os.module.core.ssh.knockScript} "$ip"''}
+        exec ssh -t "$user@$ip" "t3os agent attach $name"
+      '';
       help = "exec t3os agent attach t3os";
     };
 

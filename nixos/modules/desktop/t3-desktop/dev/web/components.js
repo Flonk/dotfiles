@@ -95,7 +95,7 @@ export function toolsSegment({ recording = false } = {}) {
         onclick: e => g === 'shot' && e.currentTarget.dispatchEvent(new CustomEvent('capture-open', { bubbles: true })) }, GLYPHS[g])));
 }
 
-export function squaresSegment({ squares = 'TWTCH:online,HZNER:thinking,RDP:free,VPN:yours' } = {}) {
+export function squaresSegment({ squares = 'TWTCH:online,HZNR:thinking,RDP:free,VPN:yours' } = {}) {
   const tone = { online: 'dim', free: 'dim', offline: 'dim', off: 'dim', thinking: 'caution', busy: 'caution', held: 'caution', heavy: 'error', waiting: '#948fe8', yours: 'accent' };
   const list = String(squares).split(',').map(s => s.trim().split(':')).filter(([l]) => l);
   const rows = list.length > 4 ? 3 : 2;
@@ -246,8 +246,8 @@ export const REGISTRY = [
   {
     id: 'qs-letters', group: 'Quickshell', name: 'Agent letters', backdrop: 'chrome', height: 'band',
     description: 'Agents and mutexes as coloured labels right of the T3 mark, filled top to bottom in two lines (three past four entries). Labels are at most 5 characters. Each label is a click target that splits the bar height with its neighbours. Grey when idle (online, free), struck through when gone (offline, off), yellow while working or held by someone else, red for heavy, purple when waiting, blue for a lock you hold.',
-    tokens: ['color.accent', 'color.caution', 'color.error', 'chrome.dim'], args: { squares: text('TWTCH:online,HZNER:thinking,RDP:free,VPN:yours') },
-    stories: [{ name: 'Four' }, { name: 'Idle', args: { squares: 'TWTCH:online,HZNER:offline,RDP:off,VPN:free' } }, { name: 'Six, three lines', args: { squares: 'TWTCH:online,HZNER:heavy,OPUS:waiting,SONNT:offline,RDP:busy,VPN:held' } }],
+    tokens: ['color.accent', 'color.caution', 'color.error', 'chrome.dim'], args: { squares: text('TWTCH:online,HZNR:thinking,RDP:free,VPN:yours') },
+    stories: [{ name: 'Four' }, { name: 'Idle', args: { squares: 'TWTCH:online,HZNR:offline,RDP:off,VPN:free' } }, { name: 'Six, three lines', args: { squares: 'TWTCH:online,HZNR:heavy,OPUS:waiting,SONNT:offline,RDP:busy,VPN:held' } }],
     render: squaresSegment,
   },
   {

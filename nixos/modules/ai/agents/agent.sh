@@ -50,7 +50,9 @@ reset)
   ;;
 
 attach)
-  [ "$(jq -r '.mode' <<<"$def")" = headless ] || { echo "$name is a remote agent, open it from claude.ai" >&2; exit 1; }
+  if [ "$(jq -r '.mode' <<<"$def")" = remote ]; then
+    exec tmux -L "t3-agent-$name" attach -t "$name"
+  fi
   mapfile -t s < <(session)
   cd "$cwd" || exit 1
   exec claude "${args[@]}" "${s[@]}"
