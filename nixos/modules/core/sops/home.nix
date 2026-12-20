@@ -86,22 +86,6 @@ in
 {
   config = lib.mkMerge [
   {
-    t3os.bus.messages = {
-      "secrets/+/started" = {
-        text = "Started rotating {topic.1}.";
-        icon = "󰌆";
-      };
-      "secrets/+/failed" = {
-        level = "error";
-        data.step = "string";
-        text = "Rotating {topic.1} failed in step {step}.";
-        icon = "󰌆";
-      };
-      "secrets/+/rotated" = {
-        text = "Rotated {topic.1}.";
-        icon = "󰌆";
-      };
-    };
     t3os.secretsRegistry = import ./registry.nix {
       inherit pkgs lib config;
       kind = "home";

@@ -32,13 +32,10 @@ let
     echo "$main" > "$dir/main"
     state=$main
     [ "$main" != offline ] && [ "$subs" -gt 0 ] && state=heavy
-    pub() { ${pkgs.mosquitto}/bin/mosquitto_pub -h 127.0.0.1 -q 1 "$@" 2>/dev/null; }
-    pub -r -t "agent/$T3_AGENT/subagents" -m "$subs"
-    pub -r -t "agent/$T3_AGENT/state" -m "$state"
     last=$(cat "$dir/last" 2>/dev/null || true)
     [ "$last" = "$state $subs" ] && exit 0
     echo "$state $subs" > "$dir/last"
-    ${t3cron}/bin/t3cron emit "agent/$T3_AGENT/event" --source "claude/$T3_AGENT" \
+    ${t3cron}/bin/t3cron emit "agent/$T3_AGENT/state" --source "claude/$T3_AGENT" \
       --data "{\"state\":\"$state\",\"subagents\":$subs}" >/dev/null 2>&1 || true
   '';
   subagentGuard = pkgs.writeShellScript "t3-subagent-guard" ''
@@ -178,6 +175,8 @@ let
   };
   announce = pkgs.writeShellScript "t3-agents-announce" ''
     pub() { ${pkgs.mosquitto}/bin/mosquitto_pub -h 127.0.0.1 -q 1 "$@" 2>/dev/null || true; }
+    emit() { ${t3cron}/bin/t3cron emit "$1" --source t3os-agents --data "$2" >/dev/null 2>&1 || true; }
+    retained() { ${pkgs.mosquitto}/bin/mosquitto_sub -h 127.0.0.1 -t "$1" --retained-only -C 1 -W 1 2>/dev/null | ${pkgs.jq}/bin/jq -r '.data.state // empty' 2>/dev/null || true; }
     list="''${XDG_STATE_HOME:-$HOME/.local/state}/t3os/agents/announced"
     mkdir -p "$(dirname "$list")"
     if [ -f "$list" ]; then
@@ -189,10 +188,9 @@ let
     : > "$list"
     ${lib.concatStrings (
       lib.mapAttrsToList (name: a: ''
-        pub -r -t ${lib.escapeShellArg "agent/${bus name}/meta"} -m ${lib.escapeShellArg (builtins.toJSON meta.${name})}
+        emit ${lib.escapeShellArg "agent/${bus name}/meta"} ${lib.escapeShellArg (builtins.toJSON meta.${name})}
         ${lib.optionalString (a.mode == "headless") ''
-          pub -r -t ${lib.escapeShellArg "agent/${bus name}/state"} -m online
-          pub -r -t ${lib.escapeShellArg "agent/${bus name}/subagents"} -m 0
+          [ "$(retained ${lib.escapeShellArg "agent/${bus name}/state"})" = online ] || emit ${lib.escapeShellArg "agent/${bus name}/state"} '{"state":"online","subagents":0}'
         ''}
         echo ${lib.escapeShellArg (bus name)} >> "$list"
       '') agents
@@ -231,46 +229,6 @@ let
 in
 {
   config = lib.mkIf (agents != { }) {
-    t3os.bus.messages = {
-      "agent/+/meta" = {
-        kind = "state";
-        summary = "Who the agent is, for the bar.";
-        value = "JSON {name, installation, model, mode, description, icon, full}";
-      };
-      "agent/+/state" = {
-        kind = "state";
-        value = "online, thinking, heavy, waiting or offline";
-      };
-      "agent/+/subagents" = {
-        kind = "state";
-        value = "number of running subagents";
-      };
-      "agent/+/event" = {
-        summary = "The agent changed state.";
-        level = {
-          by = "state";
-          cases.waiting = "warn";
-          default = "info";
-        };
-        data = {
-          state = "string";
-          subagents = "integer";
-        };
-        text = {
-          by = "state";
-          cases = {
-            online = "{topic.1} is idle.";
-            thinking = "{topic.1} is working.";
-            heavy = "{topic.1} is running {subagents} {subagents|plural:subagent}.";
-            waiting = "{topic.1} needs your input.";
-            offline = "{topic.1} went offline.";
-          };
-          default = "{topic.1} is {state}.";
-        };
-        icon = "󰚩";
-      };
-    };
-
     t3os.cli.scripts = [
       {
         command = [ "agent" "list" ];

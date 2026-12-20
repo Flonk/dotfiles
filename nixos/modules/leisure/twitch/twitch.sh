@@ -31,7 +31,6 @@ usage: t3os twitch auth|status
        t3os twitch mod timeout|ban|unban|delete|clear|slow|followers|emoteonly|subsonly|announce ...
        t3os twitch claude MESSAGE|reset
        t3os twitch chat [CHANNEL]
-       t3os twitch relay [CHANNEL]
 USAGE
   exit 2
 }
@@ -273,35 +272,6 @@ claude)
 
 chat)
   exec t3os-twitch-chat "$(channel)"
-  ;;
-
-relay)
-  ch=$(channel)
-  while :; do
-    if ! exec 5<>/dev/tcp/irc.chat.twitch.tv/6667; then
-      sleep 5
-      continue
-    fi
-    printf 'CAP REQ :twitch.tv/tags\r\nNICK justinfan%d\r\nJOIN #%s\r\n' "$((RANDOM + 10000))" "$ch" >&5
-    while IFS= read -r -t 600 line <&5; do
-      line=${line%$'\r'}
-      case "$line" in
-      PING*) printf 'PONG %s\r\n' "${line#PING }" >&5 ;;
-      *" 366 "*) t3cron emit twitch/status --source twitch --data "$(jq -nc --arg c "$ch" '{channel: $c}')" >/dev/null 2>&1 || true ;;
-      @*" PRIVMSG #"*)
-        tags=${line%% *}
-        body=${line#* }
-        msg=${body#*" PRIVMSG #$ch :"}
-        name=$(sed -n 's/.*[;@]display-name=\([^;]*\).*/\1/p' <<<"$tags")
-        [ -n "$name" ] || name=$(sed -n 's/^:\([^!]*\)!.*/\1/p' <<<"$body")
-        color=$(sed -n 's/.*[;@]color=\(#[0-9A-Fa-f]\{6\}\).*/\1/p' <<<"$tags")
-        t3cron emit twitch/chat --source "$name" --data "$(jq -nc --arg u "$name" --arg c "$color" --arg t "$msg" '{user: $u, color: $c, text: $t}')" >/dev/null 2>&1 || true
-        ;;
-      esac
-    done
-    exec 5>&-
-    sleep 3
-  done
   ;;
 
 *) usage ;;

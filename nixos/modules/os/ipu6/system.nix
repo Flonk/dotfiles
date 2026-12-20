@@ -34,50 +34,6 @@ let
 in
 {
   config = lib.mkIf cfg.enable {
-    t3os.bus.messages = {
-      "webcam/state" = {
-        kind = "state";
-        summary = "The t3cam relay.";
-        value = "JSON {mode, state, consumers, live_since, failures, last_error, device}";
-      };
-      "webcam/live" = {
-        data.consumers = "integer";
-        text = "Webcam is live.";
-        detail = "[{consumers} {consumers|plural:viewer}{consumers?}]";
-        icon = "󰕧";
-      };
-      "webcam/off" = {
-        text = "Webcam turned off.";
-        icon = "󰕧";
-      };
-      "webcam/mode" = {
-        data.mode = "string";
-        text = "Webcam set to {mode}.";
-        icon = "󰕧";
-      };
-      "webcam/reset" = {
-        level = "warn";
-        data.drivers = "boolean";
-        text = "Webcam relay resetting[ with driver reload{drivers?}].";
-        icon = "󰕧";
-      };
-      "webcam/failed" = {
-        level = {
-          by = "stuck";
-          cases.true = "error";
-          default = "warn";
-        };
-        data = {
-          reason = "string";
-          failures = "integer?";
-          delay = "integer?";
-          stuck = "boolean";
-        };
-        text = "Webcam failed ({reason})[, retrying in {delay}s{delay?}].[ Run `t3os settings webcam reset` if it stays stuck.{stuck?}]";
-        icon = "󰕧";
-      };
-    };
-
     hardware.ipu6 = {
       enable = true;
       platform = cfg.platform;

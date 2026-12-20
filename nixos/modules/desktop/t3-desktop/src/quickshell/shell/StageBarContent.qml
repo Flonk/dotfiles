@@ -13,8 +13,46 @@ Item {
     readonly property int link: 24
     readonly property vector4d cam: Qt.vector4d(T3.border, T3.border, T3.stageWidth - 2 * T3.border, T3.stageWidth - 2 * T3.border)
     readonly property int tabsY: cam.y + cam.w
-    readonly property vector4d slot: Qt.vector4d(T3.border, tabsY + T3.stageTabs, T3.stageWidth - 2 * T3.border, Math.max(0, screenSize.y - T3.barBox - link - tabsY - T3.stageTabs))
+    readonly property int recRoom: TwitchMode.recording ? 46 : 0
+    readonly property vector4d slot: Qt.vector4d(T3.border, tabsY + T3.stageTabs, T3.stageWidth - 2 * T3.border, Math.max(0, screenSize.y - T3.barBox - link - recRoom - tabsY - T3.stageTabs))
     readonly property bool windowTab: TwitchMode.tab !== "mixer"
+
+    Item {
+        anchors.fill: parent
+        readonly property bool hole: win.windowTab && !win.mockSlot
+
+        Rectangle {
+            x: 0
+            y: 0
+            width: T3.stageWidth
+            height: parent.hole ? win.slot.y : parent.height
+            color: T3.black
+        }
+        Rectangle {
+            visible: parent.hole
+            x: 0
+            y: win.slot.y + win.slot.w
+            width: T3.stageWidth
+            height: Math.max(0, parent.height - y)
+            color: T3.black
+        }
+        Rectangle {
+            visible: parent.hole
+            x: 0
+            y: win.slot.y
+            width: win.slot.x
+            height: win.slot.w
+            color: T3.black
+        }
+        Rectangle {
+            visible: parent.hole
+            x: win.slot.x + win.slot.z
+            y: win.slot.y
+            width: Math.max(0, T3.stageWidth - x)
+            height: win.slot.w
+            color: T3.black
+        }
+    }
 
     MediaDevices {
         id: devices

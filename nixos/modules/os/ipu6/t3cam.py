@@ -16,7 +16,6 @@ RUN_DIR = os.environ.get("T3CAM_RUN", "/run/t3cam")
 STATE_DIR = os.environ.get("T3CAM_STATE", "/var/lib/t3cam")
 SOCKET = f"{RUN_DIR}/control"
 SOCKET_GROUP = os.environ.get("T3CAM_GROUP", "wheel")
-MOSQUITTO_PUB = os.environ.get("T3CAM_MOSQUITTO_PUB", "mosquitto_pub")
 T3CRON = os.environ.get("T3CAM_T3CRON", "t3cron")
 
 WIDTH, HEIGHT, FPS = 1280, 720, 30
@@ -54,28 +53,15 @@ def log(msg):
 
 
 class Bus:
-    def __init__(self):
-        self.lock = threading.Lock()
-
-    def _pub(self, args):
+    def send(self, data):
         try:
-            subprocess.run([MOSQUITTO_PUB, "-h", "127.0.0.1", "-q", "1", *args], timeout=3,
-                           stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            subprocess.run([T3CRON, "emit", "t3os/webcam/state", "--source", "t3cam", "--data", json.dumps(data)],
+                           timeout=3, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         except Exception:
             pass
 
-    def _emit(self, args):
-        try:
-            subprocess.run([T3CRON, "emit", *args], timeout=3, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-        except Exception:
-            pass
-
-    def emit(self, topic, data=None):
-        args = [topic, "--source", "t3cam", "--data", json.dumps(data or {})]
-        threading.Thread(target=self._emit, args=(args,), daemon=True).start()
-
-    def retain(self, topic, value):
-        threading.Thread(target=self._pub, args=(["-r", "-t", topic, "-m", json.dumps(value)],), daemon=True).start()
+    def publish(self, data):
+        threading.Thread(target=self.send, args=(data,), daemon=True).start()
 
 
 class Daemon:
@@ -97,6 +83,8 @@ class Daemon:
         self.failures = 0
         self.last_error = None
         self.live_since = None
+        self.resetting = None
+        self.drivers = False
         self.last_frame = 0.0
         self.frames = 0
         self.bright = False
@@ -151,26 +139,33 @@ class Daemon:
         return self.consumers > 0 or now() < self.linger_until
 
     def snapshot(self):
-        return {
+        state = self.state
+        if state == "failed" and self.failures >= 3:
+            state = "stuck"
+        snap = {
             "mode": self.mode,
-            "state": self.state,
+            "state": self.resetting or state,
             "consumers": self.consumers,
             "live_since": self.live_since,
             "failures": self.failures,
             "last_error": self.last_error,
             "device": DEVICE,
         }
+        if self.state == "failed" and not self.resetting:
+            snap["retry_in"] = max(0, round(self.next_start - now()))
+        if self.resetting:
+            snap["drivers"] = self.drivers
+        return snap
+
+    def publish(self):
+        self.bus.publish(self.snapshot())
 
     def set_state(self, state):
         if state == self.state:
             return
         prev, self.state = self.state, state
         log(f"state {prev} -> {state}")
-        self.bus.retain("webcam/state", self.snapshot())
-        if state == "live":
-            self.bus.emit("webcam/live", {"consumers": self.consumers})
-        elif state == "off" and prev in ("live", "stopping"):
-            self.bus.emit("webcam/off")
+        self.publish()
 
     def splash_tick(self):
         if self.state != "live":
@@ -254,12 +249,9 @@ class Daemon:
         log(f"camera failed: {reason}")
         self.failures += 1
         self.last_error = reason
+        self.next_start = now() + BACKOFF[min(self.failures - 1, len(BACKOFF) - 1)]
         self.set_state("failed")
         self.stop_camera("failed")
-        delay = BACKOFF[min(self.failures - 1, len(BACKOFF) - 1)]
-        self.next_start = now() + delay
-        stuck = self.failures >= 3
-        self.bus.emit("webcam/failed", {"reason": reason, "failures": self.failures, "delay": delay, "stuck": stuck})
 
     def controller(self):
         while True:
@@ -290,7 +282,7 @@ class Daemon:
         if count == 0 and prev > 0:
             self.linger_until = now() + LINGER
         log(f"consumers {prev} -> {count}")
-        self.bus.retain("webcam/state", self.snapshot())
+        self.publish()
         self.notify()
 
     def subscribe(self):
@@ -329,8 +321,7 @@ class Daemon:
                 self.save_mode()
                 if self.mode == "auto" and self.consumers == 0:
                     self.linger_until = now() + LINGER
-                self.bus.emit("webcam/mode", {"mode": self.mode})
-                self.bus.retain("webcam/state", self.snapshot())
+                self.publish()
                 self.notify()
             return self.snapshot()
         if cmd == "cycle":
@@ -343,7 +334,9 @@ class Daemon:
         if cmd == "reset":
             flag = f"{RUN_DIR}/reset-drivers" if args[:1] == ["drivers"] else f"{RUN_DIR}/reset"
             open(flag, "w").close()
-            self.bus.emit("webcam/reset", {"drivers": "drivers" in flag})
+            self.resetting = "resetting"
+            self.drivers = "drivers" in flag
+            self.bus.send(self.snapshot())
             threading.Timer(0.3, lambda: os._exit(75)).start()
             return {"ok": "resetting"}
         return {"error": f"unknown command: {line}"}
@@ -386,7 +379,10 @@ class Daemon:
         def on_out_error(bus, msg):
             err, _ = msg.parse_error()
             log(f"output pipeline error: {err.message}")
-            self.bus.emit("webcam/failed", {"reason": f"output: {err.message}", "stuck": True})
+            self.failures = max(self.failures, 3)
+            self.last_error = f"output: {err.message}"
+            self.state = "failed"
+            self.bus.send(self.snapshot())
             os._exit(1)
 
         obus = self.out.get_bus()
@@ -395,7 +391,7 @@ class Daemon:
 
         self.serve()
         threading.Thread(target=self.controller, daemon=True).start()
-        self.bus.retain("webcam/state", self.snapshot())
+        self.publish()
         log(f"t3cam running on {DEVICE}, mode {self.mode}")
         GLib.MainLoop().run()
 

@@ -41,15 +41,14 @@ PanelWindow {
             String(Math.round(slot.z)), String(Math.round(slot.w))]);
     }
 
-    onVisibleChanged: place()
-    onSlotChanged: if (visible) place()
-    onTopChanged: if (visible) place()
+    onVisibleChanged: replace.restart()
+    onSlotChanged: replace.restart()
+    onTopChanged: replace.restart()
 
     Connections {
         target: TwitchMode
         function onTabChanged() {
-            if (win.visible)
-                win.place();
+            replace.restart();
         }
     }
 
@@ -63,7 +62,7 @@ PanelWindow {
 
     Timer {
         id: replace
-        interval: 100
+        interval: 150
         onTriggered: win.place()
     }
 

@@ -5,6 +5,12 @@ in
 {
   options.t3os = {
     cli = {
+      devPackage = mkOption {
+        type = types.package;
+        internal = true;
+        description = "The t3os dispatcher with the TUI taken from $T3OS_TUI, built by `t3os dev`";
+      };
+
       fzfThemeArgs = mkOption {
         type = types.str;
         default = "";
@@ -37,10 +43,15 @@ in
                 default = false;
                 description = "Pin the command to the top of the t3os TUI tree";
               };
+              bare = mkOption {
+                type = types.bool;
+                default = false;
+                description = "With preview: show only the command output in the detail pane, no banner or usage";
+              };
               preview = mkOption {
                 type = types.bool;
                 default = false;
-                description = "Run the command when the t3os TUI starts and show its output in the detail pane instead of the usage text; it must be quick and side-effect free";
+                description = "Run the command when it is selected in the t3os TUI (pinned ones right at start) and show its output in the detail pane instead of the usage text; it must be quick and side-effect free";
               };
             };
           }

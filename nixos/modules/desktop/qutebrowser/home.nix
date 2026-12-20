@@ -240,6 +240,7 @@ in
         url.start_pages = [ "https://news.ycombinator.com" ];
         url.default_page = "https://news.ycombinator.com";
         tabs.last_close = "close";
+        tabs.show = "multiple";
         auto_save.session = false;
 
         content = {

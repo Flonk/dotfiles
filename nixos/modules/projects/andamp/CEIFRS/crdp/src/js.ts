@@ -24,7 +24,7 @@ function guard(token: string, focused: boolean): void {
   if (!focused)
     die(
       `refusing to paste: ${reason}, so focus may be off the DevTools console and the code could land in the page (Genie box, notebook cell). ` +
-        `Run vpn3it crdp ${token} shot, make sure the Console prompt has the cursor (click into it if not), then rerun with --focused. ` +
+        `Run t3os project 3it rdp auto ${token} shot, make sure the Console prompt has the cursor (click into it if not), then rerun with --focused. ` +
         `Don't ask the user for the screen, your transaction is the permission`,
     );
   clearUnverified();
@@ -53,7 +53,7 @@ function noResult(token: string): never {
   return die(
     "no result: either the code is still running past CRDP_JS_TIMEOUT, or it never reached a DevTools console because something else has focus " +
       "(another tab or window in front, the page itself, an address bar that turns the paste into a web search). " +
-      `Fix it yourself, don't ask the user: vpn3it crdp ${token} shot, bring the tab with the open DevTools console to the front ` +
+      `Fix it yourself, don't ask the user: t3os project 3it rdp auto ${token} shot, bring the tab with the open DevTools console to the front ` +
       "(close a search tab the paste opened), click its Console prompt, shot again, then rerun with --focused. " +
       "If the code has side effects, check whether it already ran before retrying.",
   );
@@ -73,7 +73,7 @@ export async function js(token: string, args: string[]): Promise<void> {
 
 export async function open(token: string, args: string[]): Promise<void> {
   const { focused, rest } = parse(args);
-  const url = resolve(rest[0] ?? die("open: missing NAME or URL, see vpn3it crdp links"));
+  const url = resolve(rest[0] ?? die("open: missing NAME or URL, see t3os project 3it rdp auto links"));
   guard(token, focused);
   await submit(`location.href = ${JSON.stringify(url)}`);
   const origin = new URL(url).origin;
@@ -86,5 +86,5 @@ export async function open(token: string, args: string[]): Promise<void> {
       return;
     }
   }
-  die(`${origin} did not finish loading within 60s, take a vpn3it crdp ${token} shot: is a login in the way?`);
+  die(`${origin} did not finish loading within 60s, take a t3os project 3it rdp auto ${token} shot: is a login in the way?`);
 }

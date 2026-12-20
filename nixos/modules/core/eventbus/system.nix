@@ -17,6 +17,7 @@ let
       pkgs.curl
       pkgs.jq
       pkgs.mosquitto
+      t3cron
     ];
     runtimeEnv = {
       T3BUS_HOST = host;
@@ -37,31 +38,13 @@ let
     action=$2
     case "$iface" in lo | veth* | docker* | br-* | virbr*) exit 0 ;; esac
     case "$action" in up | down | vpn-up | vpn-down) ;; *) exit 0 ;; esac
-    t3cron emit "network/$iface/$action" --source networkmanager \
+    t3cron emit "t3os/network/$iface/$action" --source networkmanager \
       --data "$(jq -nc --arg iface "$iface" --arg name "''${CONNECTION_ID:-$iface}" '{iface: $iface, name: $name}')" 2>/dev/null || true
   '';
 in
 {
   config = lib.mkMerge [
   (lib.mkIf cfg.enable {
-    t3os.bus.messages."network/+/+" = {
-      summary = "NetworkManager brought a connection up or down.";
-      data = {
-        iface = "string";
-        name = "string";
-      };
-      text = {
-        by = "topic.2";
-        cases = {
-          up = "{name} connected.";
-          down = "{name} disconnected.";
-          vpn-up = "VPN {name} connected.";
-          vpn-down = "VPN {name} disconnected.";
-        };
-      };
-      detail = "{iface}";
-      icon = "󰖩";
-    };
     environment.etc."t3bus/messages.json".text = builtins.toJSON config.t3os.bus.messages;
 
     services.mosquitto = {

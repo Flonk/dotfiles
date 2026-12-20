@@ -407,14 +407,19 @@ Scope {
     Process {
         id: feed
         running: true
-        command: ["mosquitto_sub", "-h", "127.0.0.1", "-t", "screen/record/state"]
+        command: ["mosquitto_sub", "-h", "127.0.0.1", "-t", "t3os/screen/record/state"]
         stdout: SplitParser {
             onRead: data => {
-                if (data.trim().startsWith("{"))
+                let active = false;
+                try {
+                    const st = JSON.parse(data.trim()).data?.state;
+                    active = st === "recording" || st === "streaming";
+                } catch (e) {}
+                if (active)
                     root.livePending = false;
                 if (root.phase !== "rec")
                     return;
-                if (data.trim().startsWith("{"))
+                if (active)
                     root.sawSession = true;
                 else if (root.sawSession)
                     root.reset();

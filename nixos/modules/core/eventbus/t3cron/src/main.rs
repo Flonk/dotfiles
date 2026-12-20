@@ -293,12 +293,7 @@ fn payload_text(v: Option<&Value>) -> String {
 }
 
 fn key_from(payload: &[u8]) -> Option<String> {
-    let text = String::from_utf8_lossy(payload).trim().to_string();
-    match serde_json::from_str::<Value>(&text) {
-        Ok(Value::Object(o)) => o.get("key").and_then(Value::as_str).map(String::from),
-        Ok(Value::String(s)) => Some(s),
-        _ => (!text.is_empty()).then_some(text),
-    }
+    serde_json::from_slice::<Value>(payload).ok()?["data"]["key"].as_str().map(String::from)
 }
 
 const LEVELS: [&str; 7] = ["error", "warn", "info", "http", "verbose", "debug", "silly"];
@@ -319,13 +314,13 @@ fn job_event(topic: &str, payload: &str) -> Result<Value, String> {
     } else {
         serde_json::from_str::<Value>(payload).map_err(|e| format!("its payload is not JSON data: {e}"))?
     };
-    let r = registry::Registry::load().render(topic, &data)?;
-    Ok(registry::event("t3cron", &r, data))
+    registry::Registry::load().render(topic, &data)?;
+    Ok(registry::event("t3cron", data))
 }
 
 fn declared(topic: &str, data: Value, fallback_level: &str, fallback: String) -> Value {
     match registry::Registry::load().render(topic, &data) {
-        Ok(r) => registry::event("t3cron", &r, data),
+        Ok(_) => registry::event("t3cron", data),
         Err(_) => event("t3cron", fallback_level, &fallback, data),
     }
 }
@@ -346,14 +341,14 @@ impl Daemon {
     }
 
     fn publish_jobs(&mut self) {
-        let jobs = serde_json::to_vec(&all_jobs(&self.db)).unwrap_or_default();
-        self.publish("cron/jobs", &jobs, true);
+        let jobs = registry::event("t3cron", json!({ "jobs": all_jobs(&self.db) })).to_string();
+        self.publish("t3os/cron/jobs", jobs.as_bytes(), true);
     }
 
     fn error(&mut self, key: Option<&str>, msg: String) {
         eprintln!("{msg}");
-        let payload = declared("cron/error", json!({ "key": key, "reason": msg }), "error", msg.clone()).to_string();
-        self.publish("cron/error", payload.as_bytes(), false);
+        let payload = declared("t3os/cron/error", json!({ "key": key, "reason": msg }), "error", msg.clone()).to_string();
+        self.publish("t3os/cron/error", payload.as_bytes(), false);
     }
 
     fn fire(&mut self, key: &str, topic: &str, payload: &str) {
@@ -367,25 +362,25 @@ impl Daemon {
                 return;
             }
         }
-        let fired = declared("cron/fired", json!({ "key": key, "topic": topic }), "verbose", format!("Cron job {key} fired on {topic}.")).to_string();
-        self.publish("cron/fired", fired.as_bytes(), false);
+        let fired = declared("t3os/cron/fired", json!({ "key": key, "topic": topic }), "verbose", format!("Cron job {key} fired on {topic}.")).to_string();
+        self.publish("t3os/cron/fired", fired.as_bytes(), false);
     }
 
     fn handle(&mut self, msg: Msg) -> bool {
         let now = Local::now();
         match msg.topic.as_str() {
-            "cron/set" => {
-                let v: Value = match serde_json::from_slice(&msg.payload) {
-                    Ok(v) => v,
+            "t3os/cron/set" => {
+                let v: Value = match serde_json::from_slice::<Value>(&msg.payload) {
+                    Ok(v) => v["data"].clone(),
                     Err(e) => {
-                        self.error(None, format!("A cron/set request was not valid JSON: {e}."));
+                        self.error(None, format!("A t3os/cron/set request was not valid JSON: {e}."));
                         return false;
                     }
                 };
                 let (Some(key), Some(schedule), Some(topic)) =
                     (v["key"].as_str(), v["schedule"].as_str(), v["topic"].as_str())
                 else {
-                    self.error(v["key"].as_str(), "A cron/set request needs a key, a schedule and a topic.".into());
+                    self.error(v["key"].as_str(), "A t3os/cron/set request needs a key, a schedule and a topic.".into());
                     return false;
                 };
                 match parse_schedule(schedule, now) {
@@ -406,7 +401,7 @@ impl Daemon {
                     }
                 }
             }
-            "cron/delete" => match key_from(&msg.payload) {
+            "t3os/cron/delete" => match key_from(&msg.payload) {
                 Some(key) => {
                     let n = self.db.execute("DELETE FROM jobs WHERE key = ?1", params![key]).unwrap_or(0);
                     if n == 0 {
@@ -418,7 +413,7 @@ impl Daemon {
                 }
                 None => false,
             },
-            "cron/run" => {
+            "t3os/cron/run" => {
                 let Some(key) = key_from(&msg.payload) else { return false };
                 let job: Option<(String, String)> = self
                     .db
@@ -480,9 +475,11 @@ impl Daemon {
         if self.bus.is_some() {
             return true;
         }
-        let connected = Mqtt::connect("t3cron", Some(("cron/status", b"offline"))).and_then(|mut bus| {
-            bus.subscribe(&["cron/set", "cron/delete", "cron/run"])?;
-            bus.publish("cron/status", b"online", true)?;
+        let will = registry::event("t3cron", json!({ "state": "offline" })).to_string();
+        let online = registry::event("t3cron", json!({ "state": "online" })).to_string();
+        let connected = Mqtt::connect("t3cron", Some(("t3os/cron/status", will.as_bytes()))).and_then(|mut bus| {
+            bus.subscribe(&["t3os/cron/set", "t3os/cron/delete", "t3os/cron/run"])?;
+            bus.publish("t3os/cron/status", online.as_bytes(), true)?;
             Ok(bus)
         });
         match connected {
@@ -554,15 +551,15 @@ fn wait_for<T>(bus: &mut Mqtt, mut check: impl FnMut(&Msg) -> Option<T>) -> Opti
 }
 
 fn jobs_from(msg: &Msg) -> Option<Vec<Value>> {
-    if msg.topic != "cron/jobs" {
+    if msg.topic != "t3os/cron/jobs" {
         return None;
     }
-    serde_json::from_slice::<Vec<Value>>(&msg.payload).ok()
+    serde_json::from_slice::<Value>(&msg.payload).ok()?["data"]["jobs"].as_array().cloned()
 }
 
 fn fetch_jobs(bus: &mut Mqtt) -> Vec<Value> {
     wait_for(bus, jobs_from).unwrap_or_else(|| {
-        eprintln!("no cron/jobs on the bus, is t3cron running? (systemctl --user status t3cron)");
+        eprintln!("no t3os/cron/jobs on the bus, is t3cron running? (systemctl --user status t3cron)");
         exit(1)
     })
 }
@@ -620,7 +617,7 @@ schedule: a cron expression (\"0 9 * * 1-5\", \"*/15 * * * *\", @daily, @hourly)
           or a one-shot: \"in 10m\", \"in 1h30m\", \"at 18:00\", \"at 2026-12-24 18:00\"
 emit:     the topic must be declared in t3os.bus.messages, which renders level and text
           from --data; anything else is refused and logged to ~/.local/state/t3bus/rejected.jsonl
-topics:   cron/set cron/delete cron/run (in), cron/jobs cron/fired cron/error cron/status (out)"
+topics:   t3os/cron/set t3os/cron/delete t3os/cron/run (in), t3os/cron/jobs t3os/cron/fired t3os/cron/error t3os/cron/status (out)"
     );
     exit(2)
 }
@@ -636,13 +633,13 @@ fn cli_add(args: &[String]) {
         exit(1)
     });
     let mut bus = cli_bus();
-    bus.subscribe(&["cron/jobs", "cron/error"]).ok();
-    let body = json!({ "key": key, "schedule": schedule, "topic": topic, "payload": payload }).to_string();
-    bus.publish("cron/set", body.as_bytes(), false).expect("publish");
+    bus.subscribe(&["t3os/cron/jobs", "t3os/cron/error"]).ok();
+    let body = registry::event("cli", json!({ "key": key, "schedule": schedule, "topic": topic, "payload": payload })).to_string();
+    bus.publish("t3os/cron/set", body.as_bytes(), false).expect("publish");
     let result = wait_for(&mut bus, |m| {
-        if m.topic == "cron/error" {
+        if m.topic == "t3os/cron/error" {
             let v: Value = serde_json::from_slice(&m.payload).ok()?;
-            return (v["data"]["key"].as_str() == Some(key.as_str())).then(|| Err(v["description"].as_str().unwrap_or("").to_string()));
+            return (v["data"]["key"].as_str() == Some(key.as_str())).then(|| Err(v["data"]["reason"].as_str().unwrap_or("").to_string()));
         }
         let jobs = jobs_from(m)?;
         jobs.iter().any(|j| j["key"].as_str() == Some(key.as_str()) && j["schedule"].as_str() == Some(schedule.as_str())).then_some(Ok(()))
@@ -664,14 +661,14 @@ fn cli_rm(args: &[String]) {
     let Some(key) = args.first() else { usage() };
     let mut bus = cli_bus();
     let jobs = {
-        bus.subscribe(&["cron/jobs"]).ok();
+        bus.subscribe(&["t3os/cron/jobs"]).ok();
         fetch_jobs(&mut bus)
     };
     if !jobs.iter().any(|j| j["key"].as_str() == Some(key.as_str())) {
         eprintln!("no job '{key}'");
         exit(1)
     }
-    bus.publish("cron/delete", key.as_bytes(), false).expect("publish");
+    bus.publish("t3os/cron/delete", registry::event("cli", json!({ "key": key })).to_string().as_bytes(), false).expect("publish");
     let gone = wait_for(&mut bus, |m| jobs_from(m).filter(|jobs| !jobs.iter().any(|j| j["key"].as_str() == Some(key.as_str()))));
     match gone {
         Some(_) => println!("removed {key}"),
@@ -685,14 +682,14 @@ fn cli_rm(args: &[String]) {
 fn cli_run(args: &[String]) {
     let Some(key) = args.first() else { usage() };
     let mut bus = cli_bus();
-    bus.subscribe(&["cron/fired", "cron/error"]).ok();
-    bus.publish("cron/run", key.as_bytes(), false).expect("publish");
+    bus.subscribe(&["t3os/cron/fired", "t3os/cron/error"]).ok();
+    bus.publish("t3os/cron/run", registry::event("cli", json!({ "key": key })).to_string().as_bytes(), false).expect("publish");
     let result = wait_for(&mut bus, |m| {
         let v: Value = serde_json::from_slice(&m.payload).ok()?;
         if v["data"]["key"].as_str() != Some(key.as_str()) {
             return None;
         }
-        Some(if m.topic == "cron/fired" { Ok(v["data"]["topic"].as_str().unwrap_or("").to_string()) } else { Err(v["description"].as_str().unwrap_or("").to_string()) })
+        Some(if m.topic == "t3os/cron/fired" { Ok(v["data"]["topic"].as_str().unwrap_or("").to_string()) } else { Err(v["data"]["reason"].as_str().unwrap_or("").to_string()) })
     });
     match result {
         Some(Ok(topic)) => println!("fired {key} -> {topic}"),
@@ -709,17 +706,72 @@ fn cli_run(args: &[String]) {
 
 fn cli_watch() {
     let mut bus = cli_bus();
-    bus.subscribe(&["cron/fired", "cron/error"]).expect("subscribe");
+    bus.subscribe(&["t3os/cron/fired", "t3os/cron/error"]).expect("subscribe");
     loop {
         let _ = bus.keepalive();
         match bus.poll(Duration::from_secs(10)) {
             Ok(Some(m)) => {
                 let v: Value = serde_json::from_slice(&m.payload).unwrap_or_default();
                 let when = Local::now().format("%H:%M:%S");
-                if m.topic == "cron/fired" {
+                if m.topic == "t3os/cron/fired" {
                     println!("{when}  fired  {}  -> {}", v["data"]["key"].as_str().unwrap_or("?"), v["data"]["topic"].as_str().unwrap_or("?"));
                 } else {
-                    println!("{when}  error  {}  {}", v["data"]["key"].as_str().unwrap_or("-"), v["description"].as_str().unwrap_or("?"));
+                    println!("{when}  error  {}  {}", v["data"]["key"].as_str().unwrap_or("-"), v["data"]["reason"].as_str().or(v["description"].as_str()).unwrap_or("?"));
+                }
+            }
+            Ok(None) => {}
+            Err(e) => {
+                eprintln!("{e}");
+                exit(1)
+            }
+        }
+    }
+}
+
+fn cli_feed(args: &[String]) {
+    let all = args.iter().any(|a| a == "--all");
+    let mut reg = registry::Registry::load();
+    let mut stamp = registry::stamp();
+    if args.iter().any(|a| a == "-") {
+        let mut out = io::stdout().lock();
+        for line in io::stdin().lines() {
+            let Ok(line) = line else { break };
+            let (topic, payload) = line.split_once(' ').unwrap_or((&line, ""));
+            let now = registry::stamp();
+            if now != stamp {
+                reg = registry::Registry::load();
+                stamp = now;
+            }
+            let v = match registry::present(&reg, topic, payload.as_bytes()) {
+                Some(v) => v,
+                None if all => json!({ "topic": topic, "payload": payload }),
+                None => continue,
+            };
+            if writeln!(out, "{v}").and_then(|_| out.flush()).is_err() {
+                break;
+            }
+        }
+        return;
+    }
+    let mut bus = cli_bus();
+    bus.subscribe(&["#"]).expect("subscribe");
+    let mut out = io::stdout().lock();
+    loop {
+        let _ = bus.keepalive();
+        match bus.poll(Duration::from_secs(10)) {
+            Ok(Some(m)) => {
+                let now = registry::stamp();
+                if now != stamp {
+                    reg = registry::Registry::load();
+                    stamp = now;
+                }
+                let line = match registry::present(&reg, &m.topic, &m.payload) {
+                    Some(v) => v,
+                    None if all => json!({ "topic": m.topic, "payload": String::from_utf8_lossy(&m.payload) }),
+                    None => continue,
+                };
+                if writeln!(out, "{line}").and_then(|_| out.flush()).is_err() {
+                    exit(0)
                 }
             }
             Ok(None) => {}
@@ -761,17 +813,18 @@ fn cli_emit(args: &[String]) {
         eprintln!("t3os bus emit {topic}: {reason}");
         exit(1)
     }
-    let r = match registry::Registry::load().render(topic, &data) {
-        Ok(r) => r,
+    let reg = registry::Registry::load();
+    match reg.render(topic, &data) {
+        Ok(_) => {}
         Err(e) => {
             registry::reject(topic, &source, &data, &e);
             eprintln!("refused: {e} (logged to {})", registry::reject_log().display());
             exit(1)
         }
     };
-    let body = registry::event(&source, &r, data).to_string();
+    let body = registry::event(&source, data).to_string();
     let mut bus = cli_bus();
-    bus.publish(topic, body.as_bytes(), false).expect("publish");
+    bus.publish(topic, body.as_bytes(), reg.retain(topic)).expect("publish");
 }
 
 fn cli_render(args: &[String]) {
@@ -781,7 +834,7 @@ fn cli_render(args: &[String]) {
         exit(1)
     })).unwrap_or(json!({}));
     match registry::Registry::load().render(topic, &data) {
-        Ok(r) => println!("{}", registry::event("preview", &r, data)),
+        Ok(_) => println!("{}", registry::present(&registry::Registry::load(), topic, registry::event("preview", data).to_string().as_bytes()).unwrap_or_default()),
         Err(e) => {
             eprintln!("{e}");
             exit(1)
@@ -796,7 +849,7 @@ fn main() {
         Some("daemon") => Daemon { db: open_db(), bus: None }.run(),
         None | Some("list") | Some("ls") => {
             let mut bus = cli_bus();
-            bus.subscribe(&["cron/jobs"]).ok();
+            bus.subscribe(&["t3os/cron/jobs"]).ok();
             print_jobs(&fetch_jobs(&mut bus));
         }
         Some("add") | Some("set") => cli_add(rest),
@@ -805,6 +858,18 @@ fn main() {
         Some("watch") => cli_watch(),
         Some("emit") => cli_emit(rest),
         Some("render") => cli_render(rest),
+        Some("feed") => cli_feed(rest),
+        Some("describe") => {
+            let Some(topic) = rest.first() else { usage() };
+            let color = env::var("T3OS_COLOR").is_ok_and(|v| v == "1");
+            match registry::describe(&registry::Registry::load(), topic, color) {
+                Ok(s) => println!("{s}"),
+                Err(e) => {
+                    eprintln!("{e}");
+                    exit(1)
+                }
+            }
+        }
         _ => usage(),
     }
 }

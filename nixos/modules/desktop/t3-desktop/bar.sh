@@ -19,8 +19,8 @@ address() {
 
 spawn() {
   case "$1" in
-  chat) setsid -f foot --app-id t3-stage-chat t3os twitch chat >/dev/null 2>&1 </dev/null ;;
-  term) setsid -f foot --app-id t3-stage-term >/dev/null 2>&1 </dev/null ;;
+  chat) setsid -f foot --app-id t3-stage-chat t3os twitch chat >/dev/null 2>&1 </dev/null 9>&- ;;
+  term) setsid -f foot --app-id t3-stage-term >/dev/null 2>&1 </dev/null 9>&- ;;
   esac
   for _ in $(seq 50); do
     a=$(address "$1")
@@ -90,6 +90,8 @@ status)
   ipc status | jq .
   ;;
 _place)
+  exec 9>"${XDG_RUNTIME_DIR:-/tmp}/t3os-bar-place.lock"
+  flock 9
   tab="${1:-none}"
   if [ "$tab" = off ]; then
     close chat

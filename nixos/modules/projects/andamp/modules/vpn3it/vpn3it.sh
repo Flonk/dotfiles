@@ -9,7 +9,7 @@ RELEASED="${XDG_RUNTIME_DIR:-/tmp}/vpn3it-released"
 rm -f "$RELEASED"
 
 holders() {
-  timeout 3 "$MOSQUITTO_SUB" -h 127.0.0.1 -p "$VPN3IT_HUB_PORT" -t mutex/vpn3it/state -t '+/mutex/vpn3it/state' -t '$SYS/broker/connection/+/state' -v --retained-only -W 2 2>/dev/null \
+  timeout 3 "$MOSQUITTO_SUB" -h 127.0.0.1 -p "$VPN3IT_HUB_PORT" -t project/3it/vpn/state -t '+/project/3it/vpn/state' -t '$SYS/broker/connection/+/state' -v --retained-only -W 2 2>/dev/null \
     | $AWK -v self="$VPN3IT_SELF_TOPIC" -v hub="$VPN3IT_HUB_NAME" -f "$VPN3IT_HOLDERS_AWK" || true
 }
 
@@ -21,7 +21,7 @@ if [ -n "${VPN3IT_HUB_PORT:-}" ]; then
       exit 75
     fi
     bold "3it VPN is held by $HOLDER, asking it to release..."
-    "$MOSQUITTO_PUB" -h 127.0.0.1 -p "$VPN3IT_HUB_PORT" -q 1 -t mutex/vpn3it/release -m "$VPN3IT_HOST_NAME"
+    T3CRON_PORT="$VPN3IT_HUB_PORT" "$T3CRON" emit project/3it/vpn/release --source vpn3it --data "{\"host\":\"$VPN3IT_HOST_NAME\"}" >/dev/null 2>&1 || true
     for _ in $(seq 1 30); do
       sleep 1
       [ -z "$(holders)" ] && break

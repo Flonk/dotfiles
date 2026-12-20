@@ -47,16 +47,15 @@ Singleton {
     Process {
         id: feed
         running: true
-        command: ["mosquitto_sub", "-h", "127.0.0.1", "-t", "screen/record/state"]
+        command: ["mosquitto_sub", "-h", "127.0.0.1", "-t", "t3os/screen/record/state"]
         stdout: SplitParser {
             onRead: data => {
-                const d = data.trim();
-                root.recording = d.startsWith("{");
                 let s = null;
                 try {
-                    s = root.recording ? JSON.parse(d) : null;
+                    s = JSON.parse(data.trim()).data ?? null;
                 } catch (e) {}
-                root.streaming = s !== null && s.stream === true;
+                root.recording = s !== null && s.state !== "idle";
+                root.streaming = s?.state === "streaming";
                 root.streamOutput = s?.output ?? "";
             }
         }
@@ -71,16 +70,18 @@ Singleton {
 
     property bool camLive: false
     property bool camRelay: false
+    property string camPreview: ""
+    readonly property bool camShown: camPreview !== "" ? camPreview === "on" : camLive
 
     Process {
         id: camFeed
         running: true
-        command: ["mosquitto_sub", "-h", "127.0.0.1", "-t", "webcam/state"]
+        command: ["mosquitto_sub", "-h", "127.0.0.1", "-t", "t3os/webcam/state"]
         stdout: SplitParser {
             onRead: data => {
                 let s = null;
                 try {
-                    s = JSON.parse(data.trim());
+                    s = JSON.parse(data.trim()).data ?? null;
                 } catch (e) {}
                 root.camRelay = s !== null;
                 root.camLive = s?.state === "live";

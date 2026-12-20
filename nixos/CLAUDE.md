@@ -4,6 +4,7 @@ When adding a new module:
 
 1. Create module folder at `nixos/modules/$MODULE/` with:
    - `options.nix` defining `options.t3os.module.$MODULE.enable` (and any extra options)
+     and `config.t3os.bus.messages` for every bus topic the module emits (options.nix is loaded on every host regardless of enable, so all hosts can render all events)
    - `home.nix` for home-manager and/or `system.nix` for system config
 2. Add the `options.nix` import to `nixos/types/t3os-modules.nix`
 3. Add a guard to the module like `lib.mkIf config.t3os.module.$MODULE.enable`

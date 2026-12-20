@@ -12,37 +12,37 @@ const usage = `Everything on the screen goes through a transaction. One holds th
 Between transactions the window takes no input at all. Never ask the user whether you may use the screen:
 holding a transaction is the permission, and whatever is on screen is yours to rearrange.
 
-vpn3it crdp start [WxH]       Xephyr on ${display} (workspace 9) + xfreerdp, sized to the tiled window,
+t3os project 3it rdp auto start [WxH]       Xephyr on ${display} (workspace 9) + xfreerdp, sized to the tiled window,
                               plus a keepalive that nudges the mouse every minute so the session never locks
-vpn3it crdp stop | status     stop refuses while a transaction is held
-vpn3it crdp links             the known web apps as NAME URL, open takes either
+t3os project 3it rdp auto stop | status     stop refuses while a transaction is held
+t3os project 3it rdp auto links             the known web apps as NAME URL, open takes either
 
-vpn3it crdp begin [ID] [--timeout S] [--idle S]
+t3os project 3it rdp auto begin [ID] [--timeout S] [--idle S]
                               wait for the screen, then print a transaction token T
                               ID names you (letters, digits, . _ -); without one you get a short random id on stderr, keep it
                               if you held the screen last, carry on; if someone else did, begin tells you what to check first
                               --timeout gives up after S seconds in the queue (exit 75)
                               --idle ends T after S seconds without a command (default CRDP_TRANSACTION_IDLE, ${process.env.CRDP_TRANSACTION_IDLE || 180}s here)
-vpn3it crdp T end             release the screen, always before waiting on anything
+t3os project 3it rdp auto T end             release the screen, always before waiting on anything
 
-vpn3it crdp T shot [file]     screenshot, prints the path
-vpn3it crdp T click X Y [btn] | dclick X Y | move X Y | scroll up|down [n]
-vpn3it crdp T type TEXT       type via the de keymap (garbles : / - y z, use paste for anything else)
-vpn3it crdp T key KEY...      e.g. ctrl+s super+r Return
-vpn3it crdp T paste TEXT      put TEXT on the session clipboard and ctrl+v it
-vpn3it crdp T clip            print the session clipboard
-vpn3it crdp T edge [url]      open url in InPrivate Edge via Win+R
-vpn3it crdp T js [--focused] CODE|FILE|-
+t3os project 3it rdp auto T shot [file]     screenshot, prints the path
+t3os project 3it rdp auto T click X Y [btn] | dclick X Y | move X Y | scroll up|down [n]
+t3os project 3it rdp auto T type TEXT       type via the de keymap (garbles : / - y z, use paste for anything else)
+t3os project 3it rdp auto T key KEY...      e.g. ctrl+s super+r Return
+t3os project 3it rdp auto T paste TEXT      put TEXT on the session clipboard and ctrl+v it
+t3os project 3it rdp auto T clip            print the session clipboard
+t3os project 3it rdp auto T edge [url]      open url in InPrivate Edge via Win+R
+t3os project 3it rdp auto T js [--focused] CODE|FILE|-
                               run CODE as an async function body in the focused DevTools console, prints the returned value as JSON
-vpn3it crdp T open [--focused] NAME|URL
+t3os project 3it rdp auto T open [--focused] NAME|URL
                               navigate the tab of the focused DevTools console to a link or URL and wait until it has loaded
                               js and open refuse to paste until rerun with --focused whenever focus may have moved:
                               after a begin that followed someone else, after click, dclick, type, key, paste or edge,
                               and after a js or open without result. Check with T shot that the Console prompt has the cursor first
 
-vpn3it crdp grab              the user's bar button: toggles a hold for t3os, the only holder whose mouse and keyboard reach the window
+t3os project 3it rdp auto grab              the user's bar button: toggles a hold for t3os, the only holder whose mouse and keyboard reach the window
                               agents never run it
-vpn3it crdp unlock            force-release: drops every transaction and the queue lock, only when the user asks`;
+t3os project 3it rdp auto unlock            force-release: drops every transaction and the queue lock, only when the user asks`;
 
 const focusMoving = ["click", "dclick", "type", "key", "paste", "edge"];
 const screen = ["shot", "click", "dclick", "move", "scroll", "type", "key", "paste", "clip", "edge", "js", "open", "end"];
@@ -60,10 +60,10 @@ async function edge(url = ""): Promise<void> {
 }
 
 async function inside(token: string, cmd: string | undefined, args: string[]): Promise<void> {
-  const arg = (i: number) => args[i] ?? die(`${cmd}: missing argument ${i + 1}, see vpn3it crdp without arguments`);
-  if (cmd === undefined || !screen.includes(cmd)) die(`unknown command ${cmd ?? "(none)"} for transaction ${token}, see vpn3it crdp without arguments`);
+  const arg = (i: number) => args[i] ?? die(`${cmd}: missing argument ${i + 1}, see t3os project 3it rdp auto without arguments`);
+  if (cmd === undefined || !screen.includes(cmd)) die(`unknown command ${cmd ?? "(none)"} for transaction ${token}, see t3os project 3it rdp auto without arguments`);
   within(token);
-  if (focusMoving.includes(cmd)) markUnverified(`"vpn3it crdp T ${[cmd, ...args].join(" ").slice(0, 80)}" ran since the last js`);
+  if (focusMoving.includes(cmd)) markUnverified(`"t3os project 3it rdp auto T ${[cmd, ...args].join(" ").slice(0, 80)}" ran since the last js`);
   switch (cmd) {
     case "end":
       return end(token);
@@ -118,7 +118,7 @@ async function main(): Promise<void> {
       return hold(rest[0] ?? die("hold: missing token"));
   }
   if (first !== undefined && screen.includes(first))
-    die(`${first} runs inside a transaction: T=$(vpn3it crdp begin [ID]), then vpn3it crdp $T ${first} ..., and vpn3it crdp $T end`);
+    die(`${first} runs inside a transaction: T=$(t3os project 3it rdp auto begin [ID]), then t3os project 3it rdp auto $T ${first} ..., and t3os project 3it rdp auto $T end`);
   console.log(usage);
 }
 

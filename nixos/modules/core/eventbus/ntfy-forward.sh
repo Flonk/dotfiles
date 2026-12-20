@@ -4,9 +4,8 @@ rules=$(cat "$T3BUS_RULES")
 declare -A seen
 order=()
 
-mosquitto_sub -h 127.0.0.1 -q 1 -c -i t3bus-ntfy-forward -t '#' -F '%r %t %p' | while IFS=' ' read -r retained topic payload; do
-  [ "$retained" = 1 ] && continue
-  jq -e 'type == "object" and (.description | type == "string") and (.level | type == "string")' <<<"$payload" >/dev/null 2>&1 || continue
+mosquitto_sub -h 127.0.0.1 -q 1 -c -i t3bus-ntfy-forward -t '#' -R -F '%t %p' | t3cron feed - | while IFS= read -r payload; do
+  topic=$(jq -r .topic <<<"$payload")
 
   sum=$(md5sum <<<"$payload")
   sum=${sum%% *}
@@ -39,7 +38,7 @@ mosquitto_sub -h 127.0.0.1 -q 1 -c -i t3bus-ntfy-forward -t '#' -F '%r %t %p' | 
     | select($rule != null and $rule != "drop")
     | select($rule != "warn" or .level == "warn" or .level == "error")
     | ({error: 4, warn: 3, info: 2}[.level] // 1) as $p
-    | ((.detail | strings) // (.data | objects | .detail | strings) // "") as $d
+    | ((.detail | strings) // "") as $d
     | {
         topic: $topic,
         title: "\($from) · \(.source)",

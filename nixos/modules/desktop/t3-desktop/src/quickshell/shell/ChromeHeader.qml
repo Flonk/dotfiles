@@ -278,12 +278,64 @@ Item {
     }
 
     Rectangle {
+        x: root.markX + T3.barMark + Math.round(T3.barGap / 2) - 3
+        y: Math.round(T3.band / 2) - 3
+        width: 6
+        height: 6
+        radius: 3
+        color: T3.error
+        visible: TwitchMode.camShown
+    }
+
+    Rectangle {
+        id: mark
         x: root.markX
         y: Math.round((T3.band - T3.barMark) / 2)
         width: T3.barMark
         height: T3.barMark
         radius: T3.barMark / 2
-        color: T3.accent
+        color: Rebuild.phase === "failed" ? T3.error : Rebuild.phase === "running" ? Qt.lighter(T3.accent, 1.18) : T3.accent
+        Behavior on color { ColorAnimation { duration: 300 } }
+
+        Item {
+            id: arc
+            anchors.centerIn: parent
+            width: mark.width
+            height: mark.height
+            readonly property real r: width / 2
+            readonly property bool on: Rebuild.phase === "running"
+            opacity: on ? 1 : 0
+            scale: on ? 1 : 0.6
+            Behavior on opacity { NumberAnimation { duration: 220 } }
+            Behavior on scale { NumberAnimation { duration: 260; easing.type: Easing.OutCubic } }
+
+            property real t: 0
+
+            NumberAnimation on t {
+                running: arc.opacity > 0
+                from: 0
+                to: 1
+                duration: 1400
+                loops: Animation.Infinite
+            }
+
+            Repeater {
+                model: 3
+
+                Rectangle {
+                    required property int index
+                    readonly property real d: ((arc.t - index * 0.2) % 1 + 1) % 1
+                    readonly property real lit: d < 0.4 ? Math.sin(d / 0.4 * Math.PI) : 0
+                    readonly property real g: 0.6 * (1 - lit)
+                    width: 4
+                    height: 4
+                    radius: 2
+                    color: Qt.rgba(g, g, g, 1)
+                    x: arc.r + (index - 1) * 7 - 2
+                    y: arc.r - 2
+                }
+            }
+        }
 
         Text {
             anchors.fill: parent
@@ -293,6 +345,11 @@ Item {
             renderType: Text.NativeRendering
             text: "T3"
             color: T3.black
+            readonly property bool on: Rebuild.phase !== "running"
+            opacity: on ? 1 : 0
+            scale: on ? 1 : 0.5
+            Behavior on opacity { NumberAnimation { duration: 220 } }
+            Behavior on scale { NumberAnimation { duration: 260; easing.type: Easing.OutBack } }
             font.family: T3.labelFont
             font.pixelSize: 13
             font.bold: true
@@ -416,7 +473,7 @@ Item {
         width: root.leftWidth
         height: T3.band + 24
         interactive: root.interactive
-        only: TwitchMode.streaming ? ["twitch/#"] : []
+        ignore: ["t3os/rebuild/#"]
     }
 
     BarCapture {

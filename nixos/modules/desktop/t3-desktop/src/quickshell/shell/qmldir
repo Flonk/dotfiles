@@ -3,6 +3,7 @@ singleton T3 T3.qml
 singleton Clipboard Clipboard.qml
 singleton SystemMonitor SystemMonitor.qml
 singleton VolumeWidget VolumeWidget.qml
+singleton Rebuild Rebuild.qml
 singleton BrightnessWidget BrightnessWidget.qml
 singleton HeadphonesWidget HeadphonesWidget.qml
 singleton MediaControlWidget MediaControlWidget.qml

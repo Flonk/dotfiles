@@ -42,7 +42,7 @@ fp() { sha256sum "$1" | cut -c1-8; }
 short() { sed -E 's#/nix/store/[a-z0-9]{32}-##g; s/\x1b\[[0-9;]*m//g' | tr -d '\r' | cut -c1-"${1:-70}"; }
 
 emit() {
-  command -v t3os >/dev/null 2>&1 && t3os bus emit "secrets/$1" --data "${2:-{\}}" >/dev/null 2>&1 || true
+  command -v t3os >/dev/null 2>&1 && t3os bus emit "t3os/secrets/$1" --data "${2:-{\}}" >/dev/null 2>&1 || true
 }
 
 spin_wait() {

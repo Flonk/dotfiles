@@ -48,6 +48,7 @@ daemon() {
         name=${topic#agent/}
         name=${name%/state}
         before=${prev[$name]:-}
+        payload=$(jq -r '.data.state // empty' <<<"$payload" 2>/dev/null || true)
         prev[$name]=$payload
         case "$payload" in
           waiting) fire attention ;;
@@ -56,12 +57,12 @@ daemon() {
         continue
         ;;
       agent/*) continue ;;
-      screen/shot)
+      t3os/screen/shot)
         fire screenshot
         continue
         ;;
     esac
-    level=$(jq -r ".level // \"\"" <<<"$payload" 2>/dev/null || true)
+    level=$(printf '%s %s\n' "$topic" "$payload" | t3cron feed - 2>/dev/null | jq -r '.level // ""' 2>/dev/null || true)
     if [ "${level:-}" = error ]; then
       fire error
     elif [[ $topic == notify/* ]]; then

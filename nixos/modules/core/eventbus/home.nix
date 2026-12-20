@@ -104,13 +104,13 @@ let
         scope=''${k%%:*}
         unit=''${k#*:}
         if [ "$scope" = user ]; then line=$(journalctl --user -u "$unit" -n 1 -o cat --no-pager 2>/dev/null); else line=$(journalctl -u "$unit" -n 1 -o cat --no-pager 2>/dev/null); fi
-        t3cron emit "systemd/''${unit%.*}/failed" --source systemd \
+        t3cron emit "t3os/systemd/''${unit%.*}/failed" --source systemd \
           --data "$(jq -nc --arg unit "$unit" --arg log "$line" --arg scope "$scope" '{unit: $unit, log: $log, scope: $scope}')"
       done
       for k in "''${!seen[@]}"; do
         [ -n "''${now[$k]:-}" ] && continue
         unit=''${k#*:}
-        t3cron emit "systemd/''${unit%.*}/recovered" --source systemd --data "$(jq -nc --arg unit "$unit" '{unit: $unit}')"
+        t3cron emit "t3os/systemd/''${unit%.*}/recovered" --source systemd --data "$(jq -nc --arg unit "$unit" '{unit: $unit}')"
       done
       unset seen
       declare -A seen
@@ -138,7 +138,6 @@ let
 in
 {
   config = lib.mkIf cfg.enable {
-    t3os.bus.messages = import ./messages.nix;
     xdg.configFile."t3bus/messages.json".text = builtins.toJSON config.t3os.bus.messages;
 
     home.packages = [
@@ -235,15 +234,13 @@ in
             shift
             exec ${pkgs.mosquitto}/bin/mosquitto_sub -h 127.0.0.1 -v -t '#' "$@"
           fi
-          ${pkgs.mosquitto}/bin/mosquitto_sub -h 127.0.0.1 -F '%r %t %p' -t '#' "$@" | while IFS=' ' read -r retained topic payload; do
-            ${pkgs.jq}/bin/jq -rn --arg r "$retained" --arg t "$topic" --arg p "$payload" '
-              ($p | try fromjson catch null) as $e
-              | if ($e | type) == "object" and ($e.description | type) == "string" and ($e.timestamp | type) == "string" and ($e.level | type) == "string" then
-                  "\(($e.timestamp // "")[11:19])  \($e.level | .[0:5] | . + "     " | .[0:5])  \($t)  \($e.description)" + (if $e.detail then "  · \($e.detail)" else "" end)
-                else
-                  "\(if $r == "1" then "retained" else "        " end)  state  \($t)  \($p | .[0:120])"
-                end' 2>/dev/null || printf '%s %s\n' "$topic" "$payload"
-          done
+          ${pkgs.mosquitto}/bin/mosquitto_sub -h 127.0.0.1 -F '%t %p' -t '#' "$@" | ${t3cron}/bin/t3cron feed - --all | ${pkgs.jq}/bin/jq --unbuffered -r '
+            if has("level") then
+              "\((.timestamp // "")[11:19])  \(.level | .[0:5] | . + "     " | .[0:5])  \(.topic)  \(.description)" + (if .detail then "  · \(.detail)" else "" end)
+            else
+              "          state  \(.topic)  \(.payload | .[0:120])"
+            end'
+
         '';
         usage = "Prints the bus as one line per message: events with their rendered description and detail, state topics with their value. --raw prints topic and payload as they are.";
       }
@@ -263,7 +260,7 @@ in
             "shot"
           ];
           title = "Screenshot the active monitor and announce it on the bus";
-          usage = "Saves the active monitor, or the one named as an argument (e.g. `t3os screen shot DP-2`), to ~/Pictures/Screenshots, prints the path and emits screen/shot with the path and mode. Takes `monitor`, `window` or `region` as a mode, -c to also copy it and -n for a desktop notification.";
+          usage = "Saves the active monitor, or the one named as an argument (e.g. `t3os screen shot DP-2`), to ~/Pictures/Screenshots, prints the path and emits t3os/screen/shot with the path and mode. Takes `monitor`, `window` or `region` as a mode, -c to also copy it and -n for a desktop notification.";
         }
         {
           command = [
@@ -272,7 +269,7 @@ in
             "monitor"
           ];
           title = "Screenshot a monitor";
-          usage = "Click a monitor to save it, or pass `--active` for the focused one or a name like `DP-2`. Prints the path and emits screen/shot. -c copies it, -n notifies. SUPER + SHIFT + PRINT runs `monitor --active -c -n`.";
+          usage = "Click a monitor to save it, or pass `--active` for the focused one or a name like `DP-2`. Prints the path and emits t3os/screen/shot. -c copies it, -n notifies. SUPER + SHIFT + PRINT runs `monitor --active -c -n`.";
         }
         {
           command = [
@@ -281,7 +278,7 @@ in
             "window"
           ];
           title = "Screenshot a window";
-          usage = "Click a window to save it, or pass `--active` for the focused one. Prints the path and emits screen/shot. -c copies it, -n notifies. SUPER + PRINT runs `window --active -c -n`.";
+          usage = "Click a window to save it, or pass `--active` for the focused one. Prints the path and emits t3os/screen/shot. -c copies it, -n notifies. SUPER + PRINT runs `window --active -c -n`.";
         }
         {
           command = [
@@ -290,7 +287,7 @@ in
             "region"
           ];
           title = "Drag a region to screenshot";
-          usage = "Drag a rectangle with the mouse to save it. Prints the path and emits screen/shot; cancelling exits without a file or event. -c copies it, -n notifies. PRINT runs `region -c -n`.";
+          usage = "Drag a rectangle with the mouse to save it. Prints the path and emits t3os/screen/shot; cancelling exits without a file or event. -c copies it, -n notifies. PRINT runs `region -c -n`.";
         }
         {
           command = [
@@ -298,7 +295,7 @@ in
             "record"
           ];
           title = "Record the active monitor";
-          usage = "Starts recording the active monitor, or the one named as an argument, to ~/Videos/Recordings and returns at once with the file path. Takes `monitor`, `window` or `region` as a mode like `screen shot`, `--audio` for the default microphone, `--system-audio` for what the default output plays (both are mixed), `--stream [--title TITLE]` to go live on Twitch instead of writing a file (needs the twitch module; it reconnects when the connection drops and relays chat to the bus), -c to copy the file when it stops and -n for notifications. Emits screen/record/started, then screen/record/stopped with the path and length; a timer and stop button sit under the recorded area while it runs.";
+          usage = "Starts recording the active monitor, or the one named as an argument, to ~/Videos/Recordings and returns at once with the file path. Takes `monitor`, `window` or `region` as a mode like `screen shot`, `--audio` for the default microphone, `--system-audio` for what the default output plays (both are mixed), `--stream [--title TITLE]` to go live on Twitch instead of writing a file (always with microphone and system audio) (needs the twitch module; it reconnects when the connection drops and relays chat to the bus), -c to copy the file when it stops and -n for notifications. Emits screen/record/started, then screen/record/stopped with the path and length; a timer and stop button sit under the recorded area while it runs.";
         }
         {
           command = [
@@ -376,7 +373,7 @@ in
             "ocr"
           ];
           title = "Drag a region and copy its text";
-          usage = "Drag a rectangle; its German/English text is read with tesseract, copied to the clipboard, printed and emitted as screen/ocr. No image is saved. -n notifies. Bound to HYPER + O.";
+          usage = "Drag a rectangle; its German/English text is read with tesseract, copied to the clipboard, printed and emitted as t3os/screen/ocr. No image is saved. -n notifies. Bound to HYPER + O.";
         }
         {
           command = [
@@ -384,7 +381,7 @@ in
             "color-pick"
           ];
           title = "Pick a colour from the screen";
-          usage = "Opens hyprpicker's zoom lens; click a pixel to print its hex colour and emit screen/color. -c copies it, -n notifies. HYPER + C runs it with -c -n.";
+          usage = "Opens hyprpicker's zoom lens; click a pixel to print its hex colour and emit t3os/screen/color. -c copies it, -n notifies. HYPER + C runs it with -c -n.";
         }
       ]
     ++ [
@@ -409,15 +406,10 @@ in
           ${pkgs.jq}/bin/jq -rs --arg q "''${1:-}" '
             add | to_entries[] | select(.key | contains($q))
             | .value as $m
-            | "\(.key)  [\($m.kind)]" + (if $m.summary != "" then "  \($m.summary)" else "" end)
-              + (if $m.kind == "event" then
-                  "\n    data: " + ($m.data | to_entries | map("\(.key):\(.value)") | join(" ") | if . == "" then "-" else . end)
-                  + "\n    text: " + ($m.text | if type == "string" then . else tojson end)
-                  + (if $m.detail then "\n    detail: " + ($m.detail | if type == "string" then . else tojson end) else "" end)
-                else "\n    value: \($m.value)" end)
+            | "\(.key)  [\(if $m.retain then "retained" else "live" end)]" + (if $m.summary != "" then "  \($m.summary)" else "" end)
           ' /etc/t3bus/messages.json ${config.xdg.configHome}/t3bus/messages.json 2>/dev/null
         '';
-        usage = "Lists every topic declared in t3os.bus.messages with its kind, data fields and templates. An argument filters by topic. `t3cron render <topic> <json>` previews an event without sending it.";
+        usage = "Lists every topic declared in t3os.bus.messages and whether it is retained. An argument filters by topic; the entries below describe each one with its fields and rendered notifications.";
       }
       {
         command = [
@@ -433,6 +425,20 @@ in
         '';
         usage = "Lists emits that `t3os bus emit` refused (undeclared topic, wrong data, old-style arguments), from ~/.local/state/t3bus/rejected.jsonl, so they can be declared or fixed. --clear empties the log.";
       }
-    ];
+    ]
+    ++ lib.mapAttrsToList (topic: m: {
+      command = [
+        "bus"
+        "messages"
+      ]
+      ++ lib.splitString "/" topic;
+      title = if m.summary != "" then m.summary else topic;
+      usage = "Schema, examples and rendering of ${topic}.";
+      preview = true;
+      bare = true;
+      script = pkgs.writeShellScript "bus-message.sh" ''
+        exec t3cron describe ${lib.escapeShellArg topic}
+      '';
+    }) config.t3os.bus.messages;
   };
 }

@@ -29,6 +29,7 @@ let
       pipewire
       mosquitto
       jq
+      (import ../../../../core/eventbus/t3cron/package.nix { inherit pkgs; })
       systemd
       coreutils
     ];

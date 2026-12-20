@@ -49,7 +49,7 @@ let
   // lib.optionalAttrs bus.enable {
     VPN3IT_HUB_PORT = if bus.upstream != null then "18830" else "1883";
     VPN3IT_HUB_NAME = if bus.upstream != null then lib.last (lib.splitString "-" bus.upstream) else host;
-    VPN3IT_SELF_TOPIC = "${lib.optionalString (bus.upstream != null) "${host}/"}mutex/vpn3it/state";
+    VPN3IT_SELF_TOPIC = "${lib.optionalString (bus.upstream != null) "${host}/"}project/3it/vpn/state";
   };
 
   vpn3itRun = pkgs.writeShellScriptBin "vpn3it-run" ''
@@ -66,6 +66,7 @@ let
     export VPN_PASS_FILE="${config.sops.secrets.vpn3itpass.path}"
     export MOSQUITTO_SUB="${pkgs.mosquitto}/bin/mosquitto_sub"
     export MOSQUITTO_PUB="${pkgs.mosquitto}/bin/mosquitto_pub"
+    export T3CRON="${t3cron}/bin/t3cron"
     ${lib.concatStringsSep "\n    " (lib.mapAttrsToList (k: v: "export ${k}=${lib.escapeShellArg v}") hubEnv)}
     exec ${./vpn3it.sh} "$@"
   '';
@@ -88,6 +89,7 @@ let
       pkgs.gawk
       pkgs.gnused
       pkgs.iproute2
+      pkgs.jq
       pkgs.mosquitto
       pkgs.procps
       pkgs.systemd
@@ -99,20 +101,35 @@ let
       }
       // lib.optionalAttrs cfg.doubletunnel {
         DOUBLETUNNEL_RUN = "${doubletunnelRun}/bin/doubletunnel-run";
-      }
-      // lib.optionalAttrs (cfg.crdpPackage != null) {
-        CRDP = "${cfg.crdpPackage}/bin/crdp";
       };
     excludeShellChecks = [ "SC2016" ];
     text = builtins.readFile ./vpn3it-cli.sh;
   };
 
-  vpn3itToggle = pkgs.writeShellScriptBin "vpn3it-toggle" ''
-    if ${vpn3it}/bin/vpn3it status | grep -qE '^this host: (connected|connecting)'; then
-      exec ${vpn3it}/bin/vpn3it down
+  vpnSub =
+    sub:
+    pkgs.writeShellScript "3it-vpn-${lib.replaceStrings [ " " ] [ "-" ] sub}" ''
+      exec ${vpn3it}/bin/vpn3it ${sub} "$@"
+    '';
+
+  rdpAuto = pkgs.writeShellScript "3it-rdp-auto" ''
+    if [ "''${1:-}" = start ] && ! ${vpn3it}/bin/vpn3it status | ${pkgs.gnugrep}/bin/grep -q '^this host: connected'; then
+      echo "error: 3it VPN is not up on this host. Connect first with t3os project 3it vpn up (or t3os project 3it vpn doubletunnel up); t3os project 3it vpn status shows who holds it." >&2
+      exit 75
     fi
-    exec ${vpn3it}/bin/vpn3it up
+    exec ${cfg.crdpPackage}/bin/crdp "$@"
   '';
+
+  vpnCommand = sub: title: usage: {
+    command = [
+      "project"
+      "3it"
+      "vpn"
+    ]
+    ++ lib.filter (w: w != "") (lib.splitString " " sub);
+    inherit title usage;
+    script = if sub == "" then "${vpn3it}/bin/vpn3it" else "${vpnSub sub}";
+  };
 
   vpn3itMutex = pkgs.writeShellApplication {
     name = "vpn3it-mutex";
@@ -122,12 +139,14 @@ let
       pkgs.jq
       pkgs.mosquitto
       pkgs.procps
+      pkgs.systemd
       (import ../../../../core/eventbus/t3cron/package.nix { inherit pkgs; })
     ];
     runtimeEnv.VPN3IT_PRIORITY = if cfg.vpn3itPriority then "1" else "0";
     text = builtins.readFile ./vpn3it-mutex.sh;
   };
 
+  t3cron = import ../../../../core/eventbus/t3cron/package.nix { inherit pkgs; };
   cfg = config.t3os.module.projects.andamp;
   bus = config.t3os.module.core.eventbus;
   host = config.t3os.whoami.host;
@@ -135,7 +154,30 @@ in
 {
   config = lib.mkMerge [
     (lib.mkIf (cfg.CEFKM || cfg.CEIFRS || cfg.doubletunnel) {
-      home.packages = [ vpn3it ];
+      t3os.cli.scripts = [
+        (vpnCommand "" "3it VPN" "Connects, disconnects and inspects the 3it VPN. Without a subcommand it prints the usage.")
+        (vpnCommand "status" "Show who holds the 3it VPN" "Whether 3it is up on this host, which other host holds it, and the crdp state.")
+        (vpnCommand "up" "Connect the 3it VPN" "Connects in the background; pass the Authy token or get asked for it.")
+        (vpnCommand "down" "Disconnect the 3it VPN" "Stops the connection on this host.")
+        (vpnCommand "toggle" "Toggle the 3it VPN" "Disconnects when connected or connecting, connects otherwise. The bar's VPN label runs this.")
+        (vpnCommand "log" "Show the 3it VPN log" "The last 60 lines of the connection log.")
+      ]
+      ++ lib.optionals cfg.doubletunnel [
+        (vpnCommand "doubletunnel" "3it through andamp" "Connects the andamp VPN without the default route, then 3it through it: up [TOKEN], down, status, log, run.")
+      ]
+      ++ lib.optionals (cfg.crdpPackage != null) [
+        {
+          command = [
+            "project"
+            "3it"
+            "rdp"
+            "auto"
+          ];
+          title = "Drive the client machine over RDP";
+          script = "${rdpAuto}";
+          usage = "The crdp client agents use: start, stop, status, links, begin, grab, unlock, and transaction commands. Without arguments it prints its usage.";
+        }
+      ];
 
       sops.secrets.vpn3ithost = {
         key = "vpn3ithost";
@@ -163,33 +205,8 @@ in
         Install.WantedBy = [ "default.target" ];
       };
     })
-    (lib.mkIf (cfg.CEFKM || cfg.CEIFRS) {
-      home.packages = [ vpn3itToggle ];
-
-      t3os.cli.scripts = [
-        {
-          command = [
-            "settings"
-            "vpn"
-            "3it"
-          ];
-          title = "Connect to vpn3it VPN";
-          script = "${vpn3itRun}/bin/vpn3it-run";
-          usage = "Connect to vpn3it VPN. Prompts for Authy token only when needed.";
-        }
-      ];
-    })
     (lib.mkIf cfg.doubletunnel {
       home.file.".claude/skills/doubletunnel/SKILL.md".source = ./doubletunnel-skill.md;
-
-      t3os.cli.scripts = [
-        {
-          command = [ "settings" "vpn" "doubletunnel" ];
-          title = "Connect to 3it through andamp";
-          script = "${doubletunnelRun}/bin/doubletunnel-run";
-          usage = "Connect the andamp VPN without taking the default route, then connect vpn3it through it. Prompts for the Authy token.";
-        }
-      ];
     })
   ];
 }

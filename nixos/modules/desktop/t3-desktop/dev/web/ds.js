@@ -23,7 +23,7 @@ function barWidth() {
 
 const FLY_SAMPLES = [
   {},
-  { level: 'warn', description: 'vpn3it held by hetzner', topic: 'mutex/vpn3it', source: 'vpn3it', glyph: 'warning' },
+  { level: 'warn', description: 'vpn3it held by hetzner', topic: 'project/3it/vpn', source: 'vpn3it', glyph: 'warning' },
   { level: 'error', description: 't3os rebuild failed in build after 252s.', topic: 'rebuild/failed' },
   { description: 'Screenshot saved.', topic: 'screen/shot', source: 'cli', glyph: 'camera' },
 ];

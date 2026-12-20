@@ -26,24 +26,6 @@ in
   config = lib.mkIf cfg.enable {
     programs.t3-desktop.twitch.enable = true;
 
-    t3os.bus.messages = {
-      "twitch/status" = {
-        data.channel = "string";
-        text = "Chat connected to #{channel}.";
-        icon = "󰕃";
-      };
-      "twitch/chat" = {
-        summary = "A chat message; source is the chatter.";
-        data = {
-          user = "string";
-          color = "string";
-          text = "string";
-        };
-        text = "{text|squash|cut:300}";
-        icon = "󰕃";
-      };
-    };
-
     t3os.agents.twitch-mod = {
       model = "sonnet";
       description = "moderates Twitch chat for Flo";
@@ -116,11 +98,6 @@ in
             command = [ "ingest" ];
             title = "Print the RTMP ingest URL";
             usage = "Fetches the stream key and prints the ingest URL the recorder streams to; `--title` sets the title first, `--test` (or T3OS_STREAM_TEST=1) uses Twitch's bandwidth test so you don't go live.";
-          }
-          {
-            command = [ "relay" ];
-            title = "Relay chat onto the bus";
-            usage = "Reads the chat anonymously and emits each message as twitch/chat (plus twitch/status on connect); the recorder runs it while you are live so BBC shows the chat.";
           }
         ];
   };

@@ -132,7 +132,7 @@ shot)
 
   [ "$clip" = 1 ] && wl-copy --type image/png <"$file"
   [ "$notify" = 1 ] && notify-send -h string:x-t3bus:skip -i "$file" "📸 Screenshot saved$([ "$clip" = 1 ] && echo " and copied to clipboard")" "$(basename "$file")"
-  emit screen/shot "$(jq -nc --arg path "$file" --arg mode "$mode" --argjson interactive "$interactive" --argjson copied "$([ "$clip" = 1 ] && echo true || echo false)" '{path: $path, mode: $mode, interactive: $interactive, copied: $copied}')"
+  emit t3os/screen/shot "$(jq -nc --arg path "$file" --arg mode "$mode" --argjson interactive "$interactive" --argjson copied "$([ "$clip" = 1 ] && echo true || echo false)" '{path: $path, mode: $mode, interactive: $interactive, copied: $copied}')"
   echo "$file"
   ;;
 
@@ -149,7 +149,7 @@ ocr)
   fi
   wl-copy <<<"$text"
   [ "$notify" = 1 ] && notify-send -h string:x-t3bus:skip "📸 OCR copied" "$(head -c 300 <<<"$text")"
-  emit screen/ocr "$(jq -nc --arg t "$text" --argjson words "$(wc -w <<<"$text")" '{text: $t[0:2000], words: $words}')"
+  emit t3os/screen/ocr "$(jq -nc --arg t "$text" --argjson words "$(wc -w <<<"$text")" '{text: $t[0:2000], words: $words}')"
   printf '%s\n' "$text"
   ;;
 
@@ -167,14 +167,13 @@ color-pick)
   fi
   [ "$clip" = 1 ] && wl-copy <<<"$color"
   [ "$notify" = 1 ] && notify-send -h string:x-t3bus:skip "🎨 Colour $([ "$clip" = 1 ] && echo copied || echo picked)" "$color"
-  emit screen/color "$(jq -nc --arg c "$color" '{color: $c}')"
+  emit t3os/screen/color "$(jq -nc --arg c "$color" '{color: $c}')"
   echo "$color"
   ;;
 
 record)
   run="${XDG_RUNTIME_DIR:-/tmp}/t3os-screen-record"
   mkdir -p "$run"
-  state() { mosquitto_pub -h 127.0.0.1 -r -t screen/record/state -m "$1" >/dev/null 2>&1 || true; }
   alive() { [ -f "$run/pid" ] && kill -0 "$(cat "$run/pid")" 2>/dev/null; }
 
   case "$sub" in
@@ -288,7 +287,7 @@ record)
   if [ "$live" = 1 ]; then
     fail() {
       [ "$notify" = 1 ] && notify-send -u critical -h string:x-t3bus:skip "Twitch" "$1"
-      emit screen/stream/failed "$(jq -nc --arg reason "$1" '{reason: $reason}')"
+      emit t3os/screen/stream/failed "$(jq -nc --arg reason "$1" '{reason: $reason}')"
       echo "$1" >&2
       exit 1
     }
@@ -312,10 +311,15 @@ record)
     fi
     wf+=(-r 30 -C aac -P b=160k --muxer=flv)
   fi
+  if [ "$live" = 1 ]; then
+    audio=1
+    sysaudio=1
+  fi
   rm -f "$run/modules"
   if [ "$audio" = 1 ] || [ "$sysaudio" = 1 ]; then
     mic=$(pactl get-default-source)
     monitor="$(pactl get-default-sink).monitor"
+    pactl list short sinks | grep -q $'\teasyeffects_sink\t' && monitor=easyeffects_sink.monitor
     {
       pactl load-module module-null-sink sink_name=t3os-rec sink_properties=device.description=t3os-rec
       if [ "$audio" = 1 ]; then
@@ -368,10 +372,8 @@ _supervise)
     stopping=0
     child=""
     trap 'stopping=1; [ -n "$child" ] && kill -INT "$child" 2>/dev/null' INT TERM
-    mosquitto_pub -h 127.0.0.1 -r -t screen/record/state -m "$session" >/dev/null 2>&1 || true
-    emit screen/stream/started "$(jq -c '{title, mode, cam: (.cam != null)}' <<<"$session")"
-    setsid t3os twitch relay >/dev/null 2>&1 </dev/null &
-    chat=$!
+    emit t3os/screen/record/state "$(jq -c '. + {state: "streaming"}' <<<"$session")"
+    emit t3os/screen/stream/started "$(jq -c '{title, mode, cam: (.cam != null)}' <<<"$session")"
     : >"$run/wf-recorder.log"
     backoff=2
     while [ "$stopping" = 0 ]; do
@@ -382,17 +384,16 @@ _supervise)
       child=""
       [ "$stopping" = 1 ] && break
       [ $(($(date +%s) - began)) -gt 30 ] && backoff=2
-      emit screen/stream/reconnecting "$(jq -nc --argjson backoff "$backoff" --arg log "$(tail -c 300 "$run/wf-recorder.log")" '{backoff: $backoff, log: $log}')"
+      emit t3os/screen/stream/reconnecting "$(jq -nc --argjson backoff "$backoff" --arg log "$(tail -c 300 "$run/wf-recorder.log")" '{backoff: $backoff, log: $log}')"
       sleep "$backoff" &
       wait $! || true
       backoff=$((backoff < 30 ? backoff * 2 : 30))
     done
-    kill -- -"$chat" 2>/dev/null || true
   else
     wf-recorder "${args[@]}" -f "$file" >"$run/wf-recorder.log" 2>&1 &
     echo $! >"$run/pid"
-    mosquitto_pub -h 127.0.0.1 -r -t screen/record/state -m "$session" >/dev/null 2>&1 || true
-    emit screen/record/started "$(jq -c '{what, path, mode, interactive, cam: (.cam != null)}' <<<"$session")"
+    emit t3os/screen/record/state "$(jq -c '. + {state: "recording"}' <<<"$session")"
+    emit t3os/screen/record/started "$(jq -c '{what, path, mode, interactive, cam: (.cam != null)}' <<<"$session")"
     wait "$(cat "$run/pid")" || true
   fi
   if [ -f "$run/modules" ]; then
@@ -400,20 +401,20 @@ _supervise)
     rm -f "$run/modules"
   fi
   rm -f "$run/pid"
-  mosquitto_pub -h 127.0.0.1 -r -t screen/record/state -m idle >/dev/null 2>&1 || true
+  emit t3os/screen/record/state '{"state":"idle"}'
   now=$(date +%s%3N)
   secs=$(((now - started) / 1000))
   if [ -n "${T3OS_STREAM_URL:-}" ]; then
     [ "${T3OS_REC_NOTIFY:-0}" = 1 ] && notify-send -h string:x-t3bus:skip "⏹ Stream ended" "live for ${secs}s"
-    emit screen/stream/stopped "$(jq -nc --argjson secs "$secs" '{seconds: $secs}')"
+    emit t3os/screen/stream/stopped "$(jq -nc --argjson secs "$secs" '{seconds: $secs}')"
   elif [ -s "$file" ]; then
     echo "$file" >"$run/last"
     [ "${T3OS_REC_CLIP:-0}" = 1 ] && wl-copy --type text/uri-list <<<"file://$file"
     [ "${T3OS_REC_NOTIFY:-0}" = 1 ] && notify-send -h string:x-t3bus:skip "⏹ Recording saved" "$(basename "$file") · ${secs}s"
-    emit screen/record/stopped "$(jq -nc --arg path "$file" --argjson secs "$secs" --argjson s "$session" '{what: $s.what, path: $path, seconds: $secs, mode: $s.mode}')"
+    emit t3os/screen/record/stopped "$(jq -nc --arg path "$file" --argjson secs "$secs" --argjson s "$session" '{what: $s.what, path: $path, seconds: $secs, mode: $s.mode}')"
   else
     rm -f "$file"
-    emit screen/record/failed "$(jq -nc --arg what "$what" --arg log "$(tail -c 500 "$run/wf-recorder.log")" '{what: $what, log: $log}')"
+    emit t3os/screen/record/failed "$(jq -nc --arg what "$what" --arg log "$(tail -c 500 "$run/wf-recorder.log")" '{what: $what, log: $log}')"
   fi
   ;;
 
@@ -443,7 +444,7 @@ raw)
     file=$(cat "$run/file")
     if [ -s "$file" ]; then
       echo "$file"
-      emit screen/raw/stopped "$(jq -nc --arg path "$file" '{path: $path}')"
+      emit t3os/screen/raw/stopped "$(jq -nc --arg path "$file" '{path: $path}')"
     else
       rm -f "$file"
       echo "raw recording failed, see $run/wf-recorder.log" >&2
@@ -470,7 +471,9 @@ raw)
     {
       pactl load-module module-null-sink sink_name=t3os-raw sink_properties=device.description=t3os-raw
       [ "$audio" = 1 ] && pactl load-module module-loopback source="$(pactl get-default-source)" sink=t3os-raw latency_msec=20 sink_input_properties=node.name=t3os-raw-mic
-      [ "$sysaudio" = 1 ] && pactl load-module module-loopback source="$(pactl get-default-sink).monitor" sink=t3os-raw latency_msec=20 sink_input_properties=node.name=t3os-raw-system
+      monitor="$(pactl get-default-sink).monitor"
+      pactl list short sinks | grep -q $'\teasyeffects_sink\t' && monitor=easyeffects_sink.monitor
+      [ "$sysaudio" = 1 ] && pactl load-module module-loopback source="$monitor" sink=t3os-raw latency_msec=20 sink_input_properties=node.name=t3os-raw-system
       true
     } >"$run/modules"
     args+=(--audio=t3os-raw.monitor)
@@ -486,7 +489,7 @@ raw)
     echo "wf-recorder did not start, see $run/wf-recorder.log" >&2
     exit 1
   fi
-  emit screen/raw/started "$(jq -nc --arg path "$file" --arg output "$output" '{path: $path, output: $output}')"
+  emit t3os/screen/raw/started "$(jq -nc --arg path "$file" --arg output "$output" '{path: $path, output: $output}')"
   echo "$file"
   ;;
 

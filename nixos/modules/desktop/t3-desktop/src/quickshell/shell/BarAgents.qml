@@ -12,10 +12,10 @@ Item {
     property var mutexStates: ({})
     property var mutexWaiting: ({})
 
-    readonly property var mutexLabel: ({ crdp: "RDP", vpn3it: "VPN" })
-    readonly property var mutexAction: ({ vpn3it: ["vpn3it-toggle"], crdp: ["vpn3it", "crdp", "grab"] })
-    readonly property var mutexStart: ({ crdp: ["vpn3it", "crdp", "start"] })
-    readonly property var tone: ({ online: T3.dim, free: T3.dim, offline: T3.dim, off: T3.dim, thinking: T3.caution, busy: T3.caution, held: T3.caution, heavy: T3.error, waiting: T3.waiting, yours: T3.accent })
+    readonly property var mutexLabel: ({ rdp: "RDP", vpn: "VPN" })
+    readonly property var mutexAction: ({ vpn: ["t3os", "project", "3it", "vpn", "toggle"], rdp: ["t3os", "project", "3it", "rdp", "auto", "grab"] })
+    readonly property var mutexStart: ({ rdp: ["t3os", "project", "3it", "rdp", "auto", "start"] })
+    readonly property var tone: ({ online: T3.dim, free: T3.dim, connecting: T3.caution, released: T3.dim, offline: T3.dim, off: T3.dim, thinking: T3.caution, busy: T3.caution, held: T3.caution, heavy: T3.error, waiting: T3.waiting, yours: T3.accent })
 
     function labelOf(name, m) {
         const icon = String(m?.icon ?? "");
@@ -72,22 +72,38 @@ Item {
     Process {
         id: feed
         running: true
-        command: ["mosquitto_sub", "-h", "127.0.0.1", "-F", "%t %p", "-t", "agent/+/state", "-t", "agent/+/subagents", "-t", "agent/+/meta", "-t", "mutex/+/state", "-t", "mutex/+/waiting"]
+        command: ["mosquitto_sub", "-h", "127.0.0.1", "-F", "%t %p", "-t", "agent/+/state", "-t", "agent/+/meta", "-t", "project/3it/+/state"]
         stdout: SplitParser {
             onRead: line => {
                 const cut = line.indexOf(" ");
                 const topic = cut < 0 ? line : line.slice(0, cut);
                 const payload = cut < 0 ? "" : line.slice(cut + 1).trim();
-                const [kind0, name, kind] = topic.split("/");
+                const parts = topic.split("/");
+                const lock = parts[0] === "project";
+                const [kind0, name, kind] = lock ? ["mutex", parts[2], parts[3]] : parts;
                 if (!name)
                     return;
-                const key = kind0 === "mutex" ? (kind === "waiting" ? "mutexWaiting" : "mutexStates") : kind === "subagents" ? "subagents" : kind === "meta" ? "metas" : "states";
-                const next = Object.assign({}, root[key]);
-                if (payload)
-                    next[name] = payload;
-                else
-                    delete next[name];
-                root[key] = next;
+                let d = null;
+                try {
+                    d = payload ? JSON.parse(payload).data : null;
+                } catch (e) {}
+                const set = (key, value) => {
+                    const next = Object.assign({}, root[key]);
+                    if (value !== undefined && value !== null && value !== "")
+                        next[name] = String(value);
+                    else
+                        delete next[name];
+                    root[key] = next;
+                };
+                if (kind === "meta") {
+                    set("metas", d ? JSON.stringify(d) : "");
+                } else if (kind0 === "mutex") {
+                    set("mutexStates", d?.state);
+                    set("mutexWaiting", d?.waiting);
+                } else {
+                    set("states", d?.state);
+                    set("subagents", d?.subagents);
+                }
             }
         }
         onExited: retry.start()

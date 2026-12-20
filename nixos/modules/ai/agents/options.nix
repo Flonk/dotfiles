@@ -60,4 +60,108 @@ in
       )
     );
   };
+
+  config.t3os.bus.messages = {
+    "agent/+/meta" = {
+      retain = true;
+      summary = "Who an agent is, for the bar's agent chips.";
+      data = {
+        name = "string";
+        installation = "string";
+        model = "string";
+        mode = "string";
+        description = "string";
+        icon = "string";
+        full = "boolean";
+      };
+      text = "{name} on {installation}";
+      detail = "{model}, {mode}[, full access{full?}]: {description}";
+      icon = "󰚩";
+      examples = [
+        {
+          topic = "agent/claude-hetzner-opus/meta";
+          data = {
+            name = "opus";
+            installation = "claude-hetzner";
+            model = "opus";
+            mode = "remote";
+            description = "general agent on hetzner";
+            icon = "HZNER";
+            full = true;
+          };
+        }
+      ];
+    };
+    "agent/+/state" = {
+      retain = true;
+      summary = "What an agent is doing, for the bar's agent chips and as a notification.";
+      data = {
+        state = "online|thinking|heavy|waiting|offline";
+        subagents = "integer";
+      };
+      level = {
+        by = "state";
+        cases.waiting = "warn";
+        default = "info";
+      };
+      text = {
+        by = "state";
+        cases = {
+          online = "Ready for work!";
+          thinking = "On it.";
+          heavy = "Fanning out...";
+          waiting = "Hey! Listen!";
+          offline = "Goodbye.";
+        };
+      };
+      detail = {
+        by = "state";
+        cases = {
+          online = "{topic.1} is idle.";
+          thinking = "{topic.1} is working.";
+          heavy = "{topic.1} is running {subagents} {subagents|plural:subagent}.";
+          waiting = "{topic.1} needs input.";
+          offline = "{topic.1} went offline.";
+        };
+      };
+      icon = "󰚩";
+      examples = [
+        {
+          topic = "agent/flo-chonkler-opus/state";
+          data = {
+            state = "online";
+            subagents = 0;
+          };
+        }
+        {
+          topic = "agent/flo-chonkler-opus/state";
+          data = {
+            state = "thinking";
+            subagents = 0;
+          };
+        }
+        {
+          topic = "agent/flo-chonkler-opus/state";
+          data = {
+            state = "heavy";
+            subagents = 2;
+          };
+        }
+        {
+          topic = "agent/claude-hetzner-opus/state";
+          data = {
+            state = "waiting";
+            subagents = 0;
+          };
+        }
+        {
+          topic = "agent/claude-hetzner-opus/state";
+          data = {
+            state = "offline";
+            subagents = 0;
+          };
+        }
+      ];
+    };
+  };
 }

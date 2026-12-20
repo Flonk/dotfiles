@@ -19,20 +19,21 @@ Scope {
     }
 
     function apply(payload) {
-        if (payload.startsWith("{")) {
-            try {
-                session = JSON.parse(payload);
+        try {
+            const d = JSON.parse(payload).data;
+            if (d && d.state && d.state !== "idle") {
+                session = d;
                 now = Date.now();
                 return;
-            } catch (e) {}
-        }
+            }
+        } catch (e) {}
         session = null;
     }
 
     Process {
         id: feed
         running: true
-        command: ["mosquitto_sub", "-h", "127.0.0.1", "-t", "screen/record/state"]
+        command: ["mosquitto_sub", "-h", "127.0.0.1", "-t", "t3os/screen/record/state"]
         stdout: SplitParser {
             onRead: data => root.apply(data.trim())
         }
@@ -109,10 +110,13 @@ Scope {
             readonly property real localY: s ? s.y - modelData.y : 0
             readonly property real below: localY + (s ? s.h : 0) + gap
             readonly property real above: localY - gap - implicitHeight
-            readonly property real top: below + implicitHeight <= modelData.height - T3.border ? below
+            readonly property bool side: TwitchMode.stage && modelData.name === TwitchMode.stageScreen
+            readonly property real top: side ? modelData.height - T3.barBox - 24 - gap - implicitHeight
+                : below + implicitHeight <= modelData.height - T3.border ? below
                 : above >= T3.band ? above
                 : localY + (s ? s.h : 0) - implicitHeight - 2 * gap
-            readonly property real left: Math.max(T3.border, Math.min(modelData.width - implicitWidth - T3.border, localX + ((s ? s.w : 0) - implicitWidth) / 2))
+            readonly property real left: side ? Math.round((T3.stageWidth - implicitWidth) / 2)
+                : Math.max(T3.border, Math.min(modelData.width - implicitWidth - T3.border, localX + ((s ? s.w : 0) - implicitWidth) / 2))
 
             screen: modelData
             visible: s !== null && s.output === modelData.name

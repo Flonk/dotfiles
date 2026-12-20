@@ -89,6 +89,7 @@ in
     t3os.cli.scripts = [
       {
         command = [
+          "project"
           "3it"
           "rdp"
         ];

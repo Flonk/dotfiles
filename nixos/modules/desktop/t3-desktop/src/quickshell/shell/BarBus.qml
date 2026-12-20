@@ -5,7 +5,6 @@ Item {
     id: root
 
     property var ignore: []
-    property var only: []
     property bool interactive: true
     readonly property var levels: ["error", "warn", "info", "http", "verbose", "debug", "silly"]
     readonly property var levelInk: ({ error: T3.error, warn: T3.caution, info: T3.accent })
@@ -13,8 +12,6 @@ Item {
     property int duration: 240
     property Item current: null
     readonly property Item ribbon: current ? current.ribbon : null
-
-    onOnlyChanged: if (current) current.leave()
 
     function matches(filter, topic) {
         const f = filter.split("/"), t = topic.split("/");
@@ -27,22 +24,15 @@ Item {
         return f.length === t.length;
     }
 
-    function parse(payload) {
+    function show(line) {
+        let ev = null;
         try {
-            const v = JSON.parse(payload);
-            if (v && typeof v.timestamp === "string" && typeof v.source === "string" && levels.includes(v.level) && typeof v.description === "string")
-                return v;
+            ev = JSON.parse(line);
         } catch (e) {}
-        return null;
-    }
-
-    function show(topic, payload) {
+        if (!ev || typeof ev.topic !== "string" || !levels.includes(ev.level) || typeof ev.description !== "string")
+            return;
+        const topic = ev.topic;
         if (ignore.some(f => matches(f, topic)))
-            return;
-        if (only.length > 0 && !only.some(f => matches(f, topic)))
-            return;
-        const ev = parse(payload);
-        if (!ev)
             return;
         const at = new Date(ev.timestamp);
         if (current)
@@ -51,7 +41,9 @@ Item {
             time: Qt.formatTime(isNaN(at) ? new Date() : at, "HH:mm:ss"),
             source: ev.source,
             topic: topic,
-            text: typeof ev.detail === "string" && ev.detail !== "" ? ev.description + "  ·  " + ev.detail : ev.description,
+            area: (typeof ev.origin === "string" ? topic.slice(ev.origin.length + 1) : topic).split("/")[0].toUpperCase(),
+            title: ev.description,
+            detail: typeof ev.detail === "string" ? ev.detail : "",
             icon: typeof ev.icon === "string" && ev.icon !== "" ? ev.icon : "\u{f009a}",
             level: ev.level
         });
@@ -62,12 +54,9 @@ Item {
     Process {
         id: feed
         running: true
-        command: ["mosquitto_sub", "-h", "127.0.0.1", "-F", "%t %p", "-R", "-t", "#"]
+        command: ["sh", "-c", "mosquitto_sub -h 127.0.0.1 -F '%t %p' -R -t '#' | exec t3cron feed -"]
         stdout: SplitParser {
-            onRead: data => {
-                const cut = data.indexOf(" ");
-                root.show(cut < 0 ? data : data.slice(0, cut), cut < 0 ? "" : data.slice(cut + 1).replace(/\s+/g, " ").trim());
-            }
+            onRead: data => root.show(data)
         }
         onExited: retry.start()
     }
@@ -86,7 +75,9 @@ Item {
             property string time
             property string source
             property string topic
-            property string text
+            property string area
+            property string title
+            property string detail
             property string icon
             property string level
             readonly property color ink: root.levelInk[level] ?? T3.dim
@@ -152,7 +143,7 @@ Item {
                 width: 128
 
                 Repeater {
-                    model: [entry.topic, entry.time, entry.source]
+                    model: [entry.area, entry.time, entry.source]
 
                     BarText {
                         required property string modelData
@@ -248,21 +239,42 @@ Item {
                 }
             }
 
-            Text {
+            Column {
                 x: mark.x + mark.width + 14
                 width: Math.max(0, parent.width - x)
-                y: Math.floor((T3.barBox - Math.min(3, Math.max(1, lineCount)) * 13) / 2)
-                text: entry.text
-                textFormat: Text.PlainText
-                renderType: Text.NativeRendering
-                wrapMode: Text.Wrap
-                maximumLineCount: 3
-                elide: Text.ElideRight
-                lineHeightMode: Text.FixedHeight
-                lineHeight: 13
-                color: T3.cream
-                font.family: T3.notifyFont
-                font.pixelSize: 11
+                y: Math.floor((T3.barBox - (1 + (entry.detail !== "" ? Math.min(2, Math.max(1, sub.lineCount)) : 0)) * 13) / 2)
+
+                Text {
+                    width: parent.width
+                    text: entry.title
+                    textFormat: Text.PlainText
+                    renderType: Text.NativeRendering
+                    maximumLineCount: 1
+                    elide: Text.ElideRight
+                    lineHeightMode: Text.FixedHeight
+                    lineHeight: 13
+                    color: T3.cream
+                    font.family: T3.notifyFont
+                    font.pixelSize: 11
+                    font.bold: true
+                }
+
+                Text {
+                    id: sub
+                    visible: entry.detail !== ""
+                    width: parent.width
+                    text: entry.detail
+                    textFormat: Text.PlainText
+                    renderType: Text.NativeRendering
+                    wrapMode: Text.Wrap
+                    maximumLineCount: 2
+                    elide: Text.ElideRight
+                    lineHeightMode: Text.FixedHeight
+                    lineHeight: 13
+                    color: T3.dim
+                    font.family: T3.notifyFont
+                    font.pixelSize: 11
+                }
             }
         }
     }

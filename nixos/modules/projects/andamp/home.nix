@@ -25,10 +25,11 @@ let
     report() {
       local name=$1 state=$2 waiting=$3 holder=$4
       [ "''${last[$name]:-}" = "$state $waiting" ] && return
-      pub -r -t "mutex/$name/state" -m "$state" || return
-      pub -r -t "mutex/$name/waiting" -m "$waiting" || return
-      [ -n "''${last[$name]:-}" ] && t3cron emit "mutex/$name/event" --source andamp-mutex-watch \
-        --data "$(jq -nc --arg state "$state" --arg holder "$holder" --argjson waiting "$waiting" '{state: $state, holder: $holder, waiting: $waiting}')" >/dev/null 2>&1
+      if [ -z "''${last[$name]:-}" ]; then
+        [ "$(mosquitto_sub -h 127.0.0.1 -t "project/3it/$name/state" --retained-only -C 1 -W 1 2>/dev/null | jq -r '"\(.data.state) \(.data.waiting)"' 2>/dev/null)" = "$state $waiting" ] && { last[$name]="$state $waiting"; return; }
+      fi
+      t3cron emit "project/3it/$name/state" --source andamp-mutex-watch \
+        --data "$(jq -nc --arg state "$state" --arg holder "$holder" --argjson waiting "$waiting" '{state: $state, holder: $holder, waiting: $waiting}')" >/dev/null 2>&1 || return
       last[$name]="$state $waiting"
     }
     while true; do
@@ -40,7 +41,7 @@ let
       if [ "$who" = t3os ]; then crdp=yours; fi
       if [ $crdp = free ] && ! { [ -s "$d/freerdp.pid" ] && kill -0 "$(cat "$d/freerdp.pid")" 2>/dev/null; }; then crdp=off; fi
       waiting=$(find "$d/queue" -type f -newermt "-10 seconds" 2>/dev/null | wc -l)
-      report crdp "$crdp" "$waiting" "$who"
+      report rdp "$crdp" "$waiting" "$who"
       sleep 1
     done
   '';
@@ -54,72 +55,6 @@ in
 
   config = lib.mkMerge [
     {
-      t3os.bus.messages = {
-        "mutex/+/state" = {
-          kind = "state";
-          summary = "Who holds a shared resource.";
-          value = "vpn3it: held or free. crdp: off, free, busy, held or yours";
-        };
-        "mutex/+/waiting" = {
-          kind = "state";
-          value = "number of queued crdp clients";
-        };
-        "mutex/vpn3it/release" = {
-          kind = "command";
-          summary = "A priority host asks the holder to drop the 3it VPN.";
-          value = "name of the asking host";
-        };
-        "mutex/crdp/event" = {
-          summary = "The crdp screen changed hands.";
-          data = {
-            state = "string";
-            holder = "string";
-            waiting = "integer";
-          };
-          text = {
-            by = "state";
-            cases = {
-              off = "crdp is not running[, {waiting} waiting{waiting?}].";
-              free = "crdp is free[, {waiting} waiting{waiting?}].";
-              busy = "crdp is running a command[, {waiting} waiting{waiting?}].";
-              held = "{holder} holds the crdp screen[, {waiting} waiting{waiting?}].";
-              yours = "You hold the crdp screen[, {waiting} waiting{waiting?}].";
-            };
-          };
-          icon = "󰢹";
-        };
-        "mutex/vpn3it/event" = {
-          summary = "The 3it VPN was taken, dropped or handed to a priority host.";
-          level = {
-            by = "state";
-            cases.released = "warn";
-            default = "info";
-          };
-          data = {
-            state = "string";
-            who = "string?";
-          };
-          text = {
-            by = "state";
-            cases = {
-              held = "3it VPN connected.";
-              free = "3it VPN disconnected.";
-              released = "Released 3it VPN for {who}.";
-            };
-          };
-          icon = "󰖂";
-        };
-        "vpn3it/connecting" = {
-          data.through = "string";
-          text = "Connecting 3it VPN[ through {through}].";
-          icon = "󰖂";
-        };
-        "vpn3it/disconnecting" = {
-          data.through = "string";
-          text = "Disconnecting 3it VPN[ through {through}].";
-          icon = "󰖂";
-        };
-      };
     }
     (lib.mkIf (cfg.enable || cfg.doubletunnel) {
       sops.secrets.andamp-vpn = {

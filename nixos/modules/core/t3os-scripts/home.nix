@@ -150,7 +150,7 @@ let
         // {
           inherit accent;
         };
-      entries = map (e: { inherit (e) command title usage pinned preview; }) scripts;
+      entries = map (e: { inherit (e) command title usage pinned preview bare; }) scripts;
     }
   );
 
@@ -172,10 +172,12 @@ let
         jq --slurpfile b banners.json '. + {banners: $b[0]}' ${manifestBase} > $out
       '';
 
-  t3osBin = pkgs.writeShellScriptBin "t3os" ''
+  t3osBin = mkBin "${t3osTui}/bin/t3os-tui";
+
+  mkBin = tui: pkgs.writeShellScriptBin "t3os" ''
     set -euo pipefail
 
-    SCRIPTS_DIR="$HOME/.t3os/scripts"
+    SCRIPTS_DIR=${scriptsDir}
 
     _T3OS_CMDS=(
       ${lib.concatMapStringsSep "\n      " (s: ''"${cmdStr s}"'') scripts}
@@ -243,7 +245,7 @@ let
     }
 
     interactive() {
-      exec ${t3osTui}/bin/t3os-tui ${manifest}
+      exec ${tui} ${manifest}
     }
 
     if [[ $# -eq 0 ]]; then
@@ -282,32 +284,6 @@ in
 {
   config = {
     t3os.cli.fzfThemeArgs = fzfThemeArgs;
-
-    t3os.bus.messages = {
-      "rebuild/started" = {
-        data.installation = "string";
-        text = "Started a t3os rebuild of {installation}.";
-        icon = "";
-      };
-      "rebuild/failed" = {
-        level = "error";
-        data = {
-          stage = "string";
-          seconds = "integer";
-        };
-        text = "t3os rebuild failed in {stage} after {seconds}s.";
-        icon = "";
-      };
-      "rebuild/done" = {
-        data = {
-          seconds = "integer";
-          generation = "string";
-        };
-        text = "t3os rebuild finished in {seconds}s.";
-        detail = "[system generation {generation}]";
-        icon = "";
-      };
-    };
 
     t3os.cli.scripts = [
       {
@@ -385,16 +361,18 @@ in
           emit() { command -v t3cron >/dev/null 2>&1 && t3cron emit "$1" --source t3os --data "$2" >/dev/null 2>&1 || true; }
           start=$(date +%s)
           stage=home-manager
-          emit rebuild/started '{"installation":"${config.t3os.whoami.installation}"}'
-          trap 'emit rebuild/failed "{\"stage\":\"$stage\",\"seconds\":$(( $(date +%s) - start ))}"' ERR
+          state() { emit t3os/rebuild/state "{\"state\":\"$1\",\"installation\":\"${config.t3os.whoami.installation}\",\"stage\":\"$stage\",\"started\":$start''${2:+,$2}}"; }
+          state running
+          trap 'state failed "\"seconds\":$(( $(date +%s) - start ))"' ERR
           echo "Rebuilding home-manager configuration..."
           home-manager switch --flake ~/repos/personal/dotfiles/nixos#${config.t3os.whoami.installation}
           echo ""
           echo "Rebuilding NixOS system configuration..."
           stage=nixos
+          state running
           sudo /run/current-system/sw/bin/nixos-rebuild switch --no-reexec --flake $HOME/repos/personal/dotfiles/nixos
           gen=$(readlink /nix/var/nix/profiles/system | tr -dc '0-9' || true)
-          emit rebuild/done "{\"seconds\":$(( $(date +%s) - start )),\"generation\":\"$gen\"}"
+          state done "\"seconds\":$(( $(date +%s) - start )),\"generation\":\"$gen\""
         '';
         usage = "Runs home-manager switch for ${config.t3os.whoami.installation}, then nixos-rebuild switch for ${config.t3os.whoami.host}.";
       }
@@ -429,6 +407,15 @@ in
         '';
         usage = "Shows public SSH keys (ed25519 by default, --all includes RSA).";
       }
+      {
+        command = [ "dev" ];
+        title = "Run t3os from the working tree";
+        script = pkgs.writeShellScript "t3os-dev.sh" ''
+          export T3OS_INSTALLATION=${config.t3os.whoami.installation}
+          ${builtins.readFile ./dev.sh}
+        '';
+        usage = "Runs t3os as the dotfiles checkout has it, without a rebuild: evaluates the bus message declarations and the command list from nix, builds t3cron and the TUI from source, then runs t3os with any arguments (none opens the TUI). New files must be git added first.";
+      }
     ];
 
     home.file.".t3os/scripts".source = scriptsDir;
@@ -439,5 +426,6 @@ in
     '';
 
     home.packages = [ t3osBin ];
+    t3os.cli.devPackage = mkBin "\"$T3OS_TUI\"";
   };
 }

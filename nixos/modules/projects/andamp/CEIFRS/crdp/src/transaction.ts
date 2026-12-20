@@ -78,7 +78,7 @@ export async function begin(args: string[]): Promise<void> {
     if (args[i] === "--timeout") timeout = seconds("--timeout", args[++i]);
     else if (args[i] === "--idle") idle = seconds("--idle", args[++i]);
     else if (given === undefined && !args[i].startsWith("-")) given = args[i];
-    else die(`begin: unexpected argument ${args[i]}, see vpn3it crdp without arguments`);
+    else die(`begin: unexpected argument ${args[i]}, see t3os project 3it rdp auto without arguments`);
   }
   if (given === human) die(`${human} is the user's bar button, pick another id`);
   if (given !== undefined && !/^[A-Za-z0-9_.-]{1,32}$/.test(given)) die("the id may only use letters, digits, . _ and -, up to 32 characters");
@@ -90,9 +90,9 @@ export async function begin(args: string[]): Promise<void> {
     process.exit(75);
   }
   const { token, previous } = taken;
-  const T = `vpn3it crdp ${token}`;
+  const T = `t3os project 3it rdp auto ${token}`;
   const lines = [`crdp: transaction ${token} for ${id} holds the screen, it ends after ${idle}s without a command.`];
-  if (given === undefined) lines.push(`crdp: your id is ${id}. Pass it to your next begin (vpn3it crdp begin ${id}) to skip the checks while nobody else held the screen in between.`);
+  if (given === undefined) lines.push(`crdp: your id is ${id}. Pass it to your next begin (t3os project 3it rdp auto begin ${id}) to skip the checks while nobody else held the screen in between.`);
   if (previous === id) {
     lines.push("crdp: you held the screen last and nobody has touched it since, carry on where you left off.");
   } else {
@@ -162,7 +162,7 @@ export function end(token: string): void {
 
 export function within(token: string): void {
   const t = read(token);
-  if (t === null || holder() !== t.ticket) die(`transaction ${token} is not held, it ended or expired. Start a new one with vpn3it crdp begin [ID]`);
+  if (t === null || holder() !== t.ticket) die(`transaction ${token} is not held, it ended or expired. Start a new one with t3os project 3it rdp auto begin [ID]`);
   utimesSync(file(token), new Date(), new Date());
 }
 

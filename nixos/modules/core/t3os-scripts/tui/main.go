@@ -21,6 +21,7 @@ type Entry struct {
 	Usage   string   `json:"usage"`
 	Pinned  bool     `json:"pinned"`
 	Preview bool     `json:"preview"`
+	Bare    bool     `json:"bare"`
 }
 
 type Manifest struct {
@@ -77,7 +78,33 @@ func buildTree(entries []Entry) *Node {
 		}
 	}
 	sortRec(root)
+	var compact func(*Node)
+	compact = func(n *Node) {
+		for i, c := range n.Children {
+			for c.Entry == nil && len(c.Children) == 1 {
+				k := c.Children[0]
+				sep := " "
+				if len(k.Path) > 3 && k.Path[0] == "bus" && k.Path[1] == "messages" {
+					sep = "/"
+				}
+				k.Name = c.Name + sep + k.Name
+				k.Parent = n
+				c = k
+			}
+			n.Children[i] = c
+			compact(c)
+		}
+	}
+	compact(root)
 	return root
+}
+
+func treeWidth(n *Node, depth int) int {
+	w := 0
+	for _, c := range n.Children {
+		w = max(w, depth*3+lipgloss.Width(c.Name), treeWidth(c, depth+1))
+	}
+	return w
 }
 
 type row struct {
@@ -130,6 +157,8 @@ type model struct {
 	args     textinput.Model
 	run      []string
 	previews map[string]string
+	asked    map[string]bool
+	scroll   int
 	runArgs  string
 	selected *Node
 }
@@ -144,7 +173,7 @@ func newModel(m Manifest) model {
 	a := textinput.New()
 	a.TextStyle = lipgloss.NewStyle().Foreground(st.base06)
 	a.Cursor.Style = lipgloss.NewStyle().Foreground(st.accent)
-	md := model{m: m, st: st, root: buildTree(m.Entries), filter: f, args: a, previews: map[string]string{}}
+	md := model{m: m, st: st, root: buildTree(m.Entries), filter: f, args: a, previews: map[string]string{}, asked: map[string]bool{}}
 	md.refresh()
 	return md
 }
@@ -188,6 +217,9 @@ func (m *model) refresh() {
 			branch, cont := "├─ ", "│  "
 			if last {
 				branch, cont = "└─ ", "   "
+			}
+			if n == m.root {
+				branch, cont = "", ""
 			}
 			rows = append(rows, row{node: c, prefix: lead + branch})
 			if len(c.Children) > 0 && (c.Expanded || q != "") {
@@ -266,10 +298,15 @@ func (m *model) move(d int) {
 
 type previewMsg struct{ key, out string }
 
-func runPreview(e Entry) tea.Cmd {
+func runPreview(e Entry, t map[string]string, accent string) tea.Cmd {
 	return func() tea.Msg {
 		c := exec.Command("t3os", e.Command...)
-		c.Env = append(os.Environ(), "T3OS_COLOR=1")
+		c.Env = append(os.Environ(), "T3OS_COLOR=1", "T3OS_THEME_ACCENT="+accent)
+		for k, v := range t {
+			if strings.HasPrefix(k, "base") {
+				c.Env = append(c.Env, "T3OS_THEME_"+strings.ToUpper(k)+"="+v)
+			}
+		}
 		out, err := c.Output()
 		s := strings.TrimRight(string(out), "\n")
 		if err != nil && s == "" {
@@ -282,14 +319,42 @@ func runPreview(e Entry) tea.Cmd {
 func (m model) Init() tea.Cmd {
 	var cmds []tea.Cmd
 	for _, e := range m.m.Entries {
-		if e.Preview {
-			cmds = append(cmds, runPreview(e))
+		if e.Preview && e.Pinned {
+			m.asked[strings.Join(e.Command, " ")] = true
+			cmds = append(cmds, runPreview(e, m.m.Theme, string(m.st.accent)))
 		}
 	}
 	return tea.Batch(cmds...)
 }
 
 func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
+	before := m.selected
+	nm, cmd := m.update(msg)
+	mm, ok := nm.(model)
+	if !ok {
+		return nm, cmd
+	}
+	if mm.selected != before {
+		mm.scroll = 0
+	}
+	if n := mm.selected; n != nil && n.Entry != nil && n.Entry.Preview {
+		k := n.key()
+		if _, done := mm.previews[k]; !done && !mm.asked[k] {
+			mm.asked[k] = true
+			return mm, tea.Batch(cmd, runPreview(*n.Entry, mm.m.Theme, string(mm.st.accent)))
+		}
+	}
+	return mm, cmd
+}
+
+func (m model) detailRows() int { return max(m.height-1, 3) - 2 }
+
+func (m *model) scrollBy(d int) {
+	total := len(m.detailLines(max(m.width-m.leftWidth(), 10)))
+	m.scroll = max(0, min(m.scroll+d, total-m.detailRows()))
+}
+
+func (m model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	switch msg := msg.(type) {
 	case previewMsg:
 		m.previews[msg.key] = msg.out
@@ -304,9 +369,17 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 		switch msg.Button {
 		case tea.MouseButtonWheelUp:
-			m.move(-1)
+			if msg.X >= m.leftWidth() {
+				m.scrollBy(-3)
+			} else {
+				m.move(-1)
+			}
 		case tea.MouseButtonWheelDown:
-			m.move(1)
+			if msg.X >= m.leftWidth() {
+				m.scrollBy(3)
+			} else {
+				m.move(1)
+			}
 		case tea.MouseButtonLeft:
 			if msg.Action != tea.MouseActionPress || msg.X >= m.leftWidth() {
 				break
@@ -386,6 +459,10 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.move(-1)
 		case "down", "j":
 			m.move(1)
+		case "K", "shift+up":
+			m.scrollBy(-3)
+		case "J", "shift+down":
+			m.scrollBy(3)
 		case "pgup", "ctrl+u":
 			m.move(-m.listHeight() / 2)
 		case "pgdown", "ctrl+d":
@@ -464,11 +541,7 @@ func (m model) activate() (tea.Model, tea.Cmd) {
 func upper(s string) string { return strings.ToUpper(s) }
 
 func (m model) leftWidth() int {
-	w := 18
-	for _, r := range m.rows {
-		w = max(w, lipgloss.Width(r.prefix)+lipgloss.Width(r.node.Name)+6)
-	}
-	return min(w, max(m.width*2/5, 20))
+	return min(max(treeWidth(m.root, 0)+6, 18), max(m.width*2/5, 20))
 }
 
 func (m model) box(title string, lines []string, w, h int, border lipgloss.Color) string {
@@ -579,6 +652,16 @@ func (m model) detailLines(w int) []string {
 		}
 	}
 	lines = append(lines, "")
+	if n.Entry != nil && n.Entry.Preview && n.Entry.Bare {
+		out, ok := m.previews[n.key()]
+		if !ok {
+			out = muted.Render("loading…")
+		}
+		for _, l := range strings.Split(out, "\n") {
+			add(strings.Split(ansi.Wrap(l, max(inner-2, 10), " "), "\n")...)
+		}
+		return lines
+	}
 	bk := n.key()
 	if n.pinned() {
 		bk = "t3os"
@@ -601,7 +684,9 @@ func (m model) detailLines(w int) []string {
 		if !ok {
 			out = muted.Render("loading…")
 		}
-		add(strings.Split(out, "\n")...)
+		for _, l := range strings.Split(out, "\n") {
+			add(strings.Split(ansi.Wrap(l, max(inner-2, 10), " "), "\n")...)
+		}
 		add("", cmd.Render(" $ t3os "+n.key()+" "))
 		return lines
 	}
@@ -657,7 +742,11 @@ func (m model) View() string {
 	if m.selected != nil {
 		rightTitle = m.selected.key()
 	}
-	right := m.box(rightTitle, m.detailLines(rw), rw, bodyH, m.st.base03)
+	dl := m.detailLines(rw)
+	if s := min(m.scroll, max(len(dl)-m.detailRows(), 0)); s > 0 {
+		dl = dl[s:]
+	}
+	right := m.box(rightTitle, dl, rw, bodyH, m.st.base03)
 	body := lipgloss.JoinHorizontal(lipgloss.Top, left, right)
 
 	var footer string
@@ -667,7 +756,7 @@ func (m model) View() string {
 	case arguing:
 		footer = " " + m.args.View()
 	default:
-		parts := []string{m.key("↑↓", "move"), m.key("←→", "fold"), m.key("⏎", "run"), m.key("a", "args"), m.key("/", "filter"), m.key("E", "expand all"), m.key("q", "quit")}
+		parts := []string{m.key("↑↓", "move"), m.key("←→", "fold"), m.key("⏎", "run"), m.key("a", "args"), m.key("/", "filter"), m.key("E", "expand all"), m.key("JK", "scroll"), m.key("q", "quit")}
 		if q := m.filter.Value(); q != "" {
 			parts = append([]string{lipgloss.NewStyle().Foreground(m.st.accent).Render("/" + q)}, parts...)
 		}

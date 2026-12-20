@@ -72,4 +72,39 @@ in
       )
     );
   };
+
+  config.t3os.bus.messages = {
+    "t3os/secrets/+/started" = {
+      examples = [
+        {
+          topic = "t3os/secrets/ntfy-token/started";
+        }
+      ];
+      text = "Started rotating {topic.2}.";
+      icon = "󰌆";
+    };
+    "t3os/secrets/+/failed" = {
+      examples = [
+        {
+          topic = "t3os/secrets/ntfy-token/failed";
+          data = {
+            step = "push";
+          };
+        }
+      ];
+      level = "error";
+      data.step = "string";
+      text = "Rotating {topic.2} failed in step {step}.";
+      icon = "󰌆";
+    };
+    "t3os/secrets/+/rotated" = {
+      examples = [
+        {
+          topic = "t3os/secrets/ntfy-token/rotated";
+        }
+      ];
+      text = "Rotated {topic.2}.";
+      icon = "󰌆";
+    };
+  };
 }

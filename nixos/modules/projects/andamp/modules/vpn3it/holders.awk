@@ -5,9 +5,9 @@ $1 ~ /^\$SYS\/broker\/connection\// {
   up[h] = $2
   next
 }
-$2 == "held" && $1 != self {
+$2 ~ /"state":"held"/ && $1 != self {
   n = split($1, p, "/")
-  held[n == 3 ? hub : p[1]] = 1
+  held[n == 4 ? hub : p[1]] = 1
 }
 END {
   for (h in held)

@@ -28,7 +28,6 @@ in
   daemon = "${python}/bin/python3 -I ${./t3cam.py} daemon";
   environment = {
     T3CAM_SPLASH = "${splash}";
-    T3CAM_MOSQUITTO_PUB = "${pkgs.mosquitto}/bin/mosquitto_pub";
     T3CAM_T3CRON = "${import ../../core/eventbus/t3cron/package.nix { inherit pkgs; }}/bin/t3cron";
     GST_REGISTRY = "/run/t3cam/gst-registry.bin";
     GST_DEBUG = "2";

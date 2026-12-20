@@ -207,6 +207,9 @@ FloatingWindow {
             else
                 deskView.zoomTo(z, deskView.width / 2, deskView.height / 2);
         }
+        function pan(x: real, y: real): void {
+            deskView.panTo(x, y);
+        }
         function state(): string {
             return JSON.stringify({ tab: win.tabNames[win.tab], tabName: win.tabName, desktopReady: desktopLoader.status === Loader.Ready, twitch: !!win.twitch, dock: win.dock, logOpen: win.logOpen, lastWheel: win.lastWheel, desk: { zoom: +deskView.zoom.toFixed(3), fit: deskView.fitMode, x: Math.round(deskView.contentX), y: Math.round(deskView.contentY), view: [deskView.width, deskView.height] }, geo: [sidebar, sideScroll, logBox, stage].map(i => [Math.round(i.x), Math.round(i.y), Math.round(i.width), Math.round(i.height)]), grubReady: grub.ready });
         }
@@ -413,6 +416,32 @@ FloatingWindow {
                             label: "twitch mode"
                             active: win.twitch
                             onClicked: win.twitch = !win.twitch
+                        }
+
+                        DevButton {
+                            visible: win.tabName === "desktop"
+                            width: tabControls.width
+                            label: "webcam live"
+                            active: TwitchMode.camShown
+                            onClicked: TwitchMode.camPreview = TwitchMode.camShown ? "off" : "on"
+                        }
+
+                        Row {
+                            visible: win.tabName === "desktop"
+                            width: tabControls.width
+                            spacing: 4
+
+                            Repeater {
+                                model: ["live", "running", "done", "failed"]
+
+                                DevButton {
+                                    required property string modelData
+                                    width: (tabControls.width - 12) / 4
+                                    label: modelData === "live" ? "T3 live" : modelData
+                                    active: modelData === "live" ? Rebuild.preview === "" : Rebuild.preview === modelData
+                                    onClicked: Rebuild.preview = modelData === "live" ? "" : modelData
+                                }
+                            }
                         }
 
                         Row {

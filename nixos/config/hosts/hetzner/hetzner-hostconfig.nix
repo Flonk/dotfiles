@@ -18,11 +18,11 @@
     module.core.eventbus.push = {
       enable = true;
       rules = {
-        "+/agent/+/event" = "warn";
+        "+/agent/+/state" = "warn";
         "+/notify/#" = "warn";
-        "+/rebuild/failed" = "level";
-        "+/systemd/+/failed" = "level";
-        "+/screen/record/failed" = 4;
+        "+/t3os/rebuild/state" = "warn";
+        "+/t3os/systemd/+/failed" = "level";
+        "+/t3os/screen/record/failed" = 4;
       };
     };
 

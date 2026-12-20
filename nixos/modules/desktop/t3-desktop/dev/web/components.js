@@ -255,7 +255,7 @@ export const REGISTRY = [
     description: 'Black eclipse over the left half of the bar while a bus message is held, ending 18px before the T3 mark. Topic, time and source in the level colour, then a bookmark in the level colour with the topic icon that hangs below the bar on two tails; clicking it dismisses. Description in the notify font, up to three lines.',
     tokens: ['chrome.color', 'color.cream', 'color.accent', 'color.caution', 'color.error'],
     args: { level: select('info', ['error', 'warn', 'info', 'debug']), description: text('t3os rebuild finished in 18s.'), topic: text('rebuild/done'), source: text('t3os'), time: text('18:55:12'), glyph: glyph('gear'), width: range(1200, 400, 2560) },
-    stories: [{ name: 'Info' }, { name: 'Warn', args: { level: 'warn', description: 'vpn3it held by hetzner', topic: 'mutex/vpn3it', glyph: 'warning' } }, { name: 'Error', args: { level: 'error', description: 't3os rebuild failed in build after 252s.', topic: 'rebuild/failed' } }],
+    stories: [{ name: 'Info' }, { name: 'Warn', args: { level: 'warn', description: 'vpn3it held by hetzner', topic: 'project/3it/vpn', glyph: 'warning' } }, { name: 'Error', args: { level: 'error', description: 't3os rebuild failed in build after 252s.', topic: 'rebuild/failed' } }],
     render: a => el('div', { style: { position: 'relative', width: a.width + 'px', height: state.tokens.shape.band + 'px' } }, busOverlay(a)),
   },
   {
