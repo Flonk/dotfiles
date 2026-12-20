@@ -1,0 +1,2 @@
+dev:
+    T3OS_HERDR_TEMPLATE="$PWD/config.toml" nix-shell -p watchexec --run "watchexec -w config.toml -- t3os-herdr-config"

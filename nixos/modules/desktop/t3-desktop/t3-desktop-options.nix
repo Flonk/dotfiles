@@ -23,6 +23,13 @@ in
       description = "Recolours an app's stylix theme to the live accent: `retheme zed|vscode` with the t3os/theme/changed data on stdin.";
     };
 
+    palette = mkOption {
+      type = types.nullOr types.path;
+      default = null;
+      internal = true;
+      description = "Prints the live palette as JSON: base00-base0F of the accent-tinted scheme, accent and ground.";
+    };
+
     quickshell = {
       enable = mkEnableOption "t3-desktop quickshell bar and lockscreen";
 

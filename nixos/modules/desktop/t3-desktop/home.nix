@@ -57,6 +57,15 @@ in
       exec ${pkgs.python3.withPackages (p: [ p.numpy p.pillow ])}/bin/python3 -I ${./accent-editors.py} "$1"
     '';
 
+    programs.t3-desktop.palette = pkgs.writeShellScript "t3os-palette" ''
+      export T3OS_BAKE=${./dev/bake-chrome.py}
+      export T3OS_SCHEME_BASE=${pkgs.base16-schemes}/share/themes/${config.programs.t3-desktop.stylix.scheme}.yaml
+      export T3OS_ACCENT_SCHEME=${if config.programs.t3-desktop.stylix.accentScheme then "1" else "0"}
+      export T3OS_NIX_ACCENT=${config.programs.t3-desktop.stylix.accent}
+      export T3OS_GROUND=${toString config.programs.t3-desktop.stylix.ground}
+      exec ${pkgs.python3.withPackages (p: [ p.numpy p.pillow ])}/bin/python3 -I ${./palette.py}
+    '';
+
     programs.zsh.initContent = lib.mkAfter ''
       [ -r "''${XDG_CACHE_HOME:-$HOME/.cache}/t3os/starship.toml" ] && export STARSHIP_CONFIG="''${XDG_CACHE_HOME:-$HOME/.cache}/t3os/starship.toml"
     '';
