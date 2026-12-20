@@ -42,6 +42,7 @@ let
       HERDR_TEMPLATE = ./config.toml;
       HERDR_FALLBACK_PALETTE = fallbackPalette;
       HERDR_SHELL = "${pkgs.zsh}/bin/zsh";
+      HERDR_RESUME_AGENTS = lib.boolToString config.t3os.module.ai.herdr.resumeAgents;
       T3OS_PALETTE = if t3 then config.programs.t3-desktop.palette else "";
     };
     text = builtins.readFile ./render.sh;
@@ -67,6 +68,16 @@ in
               -e 's|command -v python3 |command -v ${pkgs.python3}/bin/python3 |' \
               -e 's|^\(HERDR_HOOK_INPUT_FILE="$hook_input_file"\) python3 -|\1 ${pkgs.python3}/bin/python3 -|' \
               "$HOME/.copilot/hooks/herdr-agent-state.sh"
+          fi
+        '';
+
+        home.activation.herdrClaudeIntegration = lib.hm.dag.entryAfter [ "linkGeneration" ] ''
+          if [ -d "$HOME/.claude" ]; then
+            run ${herdr}/bin/herdr integration install claude >/dev/null
+            run ${pkgs.gnused}/bin/sed -i \
+              -e 's|command -v python3 |command -v ${pkgs.python3}/bin/python3 |' \
+              -e 's|" python3 - <<|" ${pkgs.python3}/bin/python3 - <<|' \
+              "$HOME/.claude/hooks/herdr-agent-state.sh"
           fi
         '';
       }

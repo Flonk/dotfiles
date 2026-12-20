@@ -37,3 +37,6 @@ enabled = false
 
 [ui.toast]
 delivery = "off"
+
+[session]
+resume_agents_on_restore = @resume_agents@

@@ -5,7 +5,7 @@ if [ -n "$T3OS_PALETTE" ]; then
 else
   palette=$(cat "$HERDR_FALLBACK_PALETTE")
 fi
-script=$(jq -r --arg shell "$HERDR_SHELL" '. + {shell: $shell} | to_entries[] | "s|@\(.key)@|\(.value)|g"' <<<"$palette")
+script=$(jq -r --arg shell "$HERDR_SHELL" --arg resume "$HERDR_RESUME_AGENTS" '. + {shell: $shell, resume_agents: $resume} | to_entries[] | "s|@\(.key)@|\(.value)|g"' <<<"$palette")
 mkdir -p "$dir"
 sed "$script" "$template" > "$dir/config.toml.tmp"
 mv -f "$dir/config.toml.tmp" "$dir/config.toml"

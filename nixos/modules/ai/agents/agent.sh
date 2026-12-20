@@ -32,7 +32,7 @@ T3_AGENT_ALLOW=$(jq -r '.subagents | join(" ")' <<<"$def")
 stale=$(jq -r '.staleAfter // empty' <<<"$def")
 
 session() {
-  if [ -s "$state/session" ] && { [ -z "$stale" ] || [ $(($(date +%s) - $(stat -c %Y "$state/session"))) -lt $((stale * 60)) ]; }; then
+  if [ -s "$state/session" ] && compgen -G "$HOME/.claude/projects/*/$(cat "$state/session").jsonl" >/dev/null && { [ -z "$stale" ] || [ $(($(date +%s) - $(stat -c %Y "$state/session"))) -lt $((stale * 60)) ]; }; then
     touch "$state/session"
     printf '%s\n' --resume "$(cat "$state/session")"
   else
@@ -51,7 +51,9 @@ reset)
 
 attach)
   if [ "$(jq -r '.mode' <<<"$def")" = remote ]; then
-    exec tmux -L "t3-agent-$name" attach -t "$name"
+    ws=$(herdr workspace list | jq -r --arg n "$name" '.result.workspaces[] | select(.label == $n) | .workspace_id' | head -1)
+    [ -z "$ws" ] || herdr workspace focus "$ws" >/dev/null
+    exec herdr
   fi
   mapfile -t s < <(session)
   cd "$cwd" || exit 1
