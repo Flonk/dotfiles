@@ -11,6 +11,15 @@ in
         description = "The t3os dispatcher with the TUI taken from $T3OS_TUI, built by `t3os dev`";
       };
 
+      aliases = mkOption {
+        type = types.attrsOf types.lines;
+        default = { };
+        example = {
+          help = "exec t3os agent attach t3os";
+        };
+        description = "Global commands put on PATH: name -> bash script body, arguments in \"$@\".";
+      };
+
       fzfThemeArgs = mkOption {
         type = types.str;
         default = "";

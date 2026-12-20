@@ -50,6 +50,16 @@ in
               default = [ ];
               description = "Models this agent may spawn subagents on (full-access agents only).";
             };
+            staleAfter = mkOption {
+              type = types.nullOr types.ints.positive;
+              default = 1440;
+              description = "Minutes without a message after which the next ask or attach starts a fresh session (headless agents). null keeps one session forever.";
+            };
+            bar = mkOption {
+              type = types.bool;
+              default = true;
+              description = "Show the agent in the bar. It announces itself on the bus either way.";
+            };
             icon = mkOption {
               type = types.str;
               default = lib.toUpper (builtins.substring 0 5 name);
@@ -73,6 +83,7 @@ in
         description = "string";
         icon = "string";
         full = "boolean";
+        bar = "boolean?";
       };
       text = "{name} on {installation}";
       detail = "{model}, {mode}[, full access{full?}]: {description}";

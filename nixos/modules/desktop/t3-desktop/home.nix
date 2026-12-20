@@ -17,8 +17,10 @@ let
   };
   accentSync = pkgs.writeShellApplication {
     name = "t3os-accent-sync";
-    runtimeInputs = with pkgs; [ coreutils gnused gnugrep procps ];
-    runtimeEnv.T3OS_NIX_ACCENT = config.programs.t3-desktop.stylix.accent;
+    runtimeInputs = with pkgs; [ coreutils gnused gnugrep procps (import ../../core/eventbus/t3cron/package.nix { inherit pkgs; }) ];
+    runtimeEnv = {
+      T3OS_NIX_ACCENT = config.programs.t3-desktop.stylix.accent;
+    };
     text = builtins.readFile ./accent-sync.sh;
   };
   barCommands = [
@@ -47,6 +49,13 @@ in
     programs.t3-desktop.hyprland.enable = true;
 
     home.packages = [ bar accentSync ];
+
+    programs.t3-desktop.retheme = pkgs.writeShellScript "t3os-retheme" ''
+      export T3OS_BAKE=${./dev/bake-chrome.py}
+      export T3OS_SCHEME_BASE=${pkgs.base16-schemes}/share/themes/${config.programs.t3-desktop.stylix.scheme}.yaml
+      export T3OS_SCHEME_NIX=${toString config.stylix.base16Scheme}
+      exec ${pkgs.python3.withPackages (p: [ p.numpy p.pillow ])}/bin/python3 -I ${./accent-editors.py} "$1"
+    '';
 
     programs.zsh.initContent = lib.mkAfter ''
       [ -r "''${XDG_CACHE_HOME:-$HOME/.cache}/t3os/starship.toml" ] && export STARSHIP_CONFIG="''${XDG_CACHE_HOME:-$HOME/.cache}/t3os/starship.toml"

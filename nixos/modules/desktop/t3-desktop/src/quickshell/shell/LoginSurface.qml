@@ -19,7 +19,7 @@ Item {
         anchors.fill: parent
         live: root.visible
         showTime: true
-        showSky: false
+        sigil: 1
     }
 
     Rectangle {

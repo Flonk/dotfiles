@@ -5,7 +5,15 @@
   ...
 }:
 {
-  config = lib.mkIf config.t3os.module.development.vscode.enable {
+  config = lib.mkMerge [
+    (lib.mkIf (config.t3os.module.development.vscode.enable && config.programs ? t3-desktop && config.programs.t3-desktop.retheme != null) {
+      programs.vscode.profiles.default.userSettings."workbench.colorTheme" = lib.mkForce "T3OS";
+      t3os.bus.listeners.vscode-theme = {
+        topic = "t3os/theme/changed";
+        script = "${config.programs.t3-desktop.retheme} vscode";
+      };
+    })
+    (lib.mkIf config.t3os.module.development.vscode.enable {
     programs.vscode = {
       enable = true;
 
@@ -103,5 +111,6 @@
         ];
       };
     };
-  };
+  })
+  ];
 }

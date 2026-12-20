@@ -16,6 +16,13 @@ in
 
     hyprland.enable = mkEnableOption "t3-desktop hyprland session";
 
+    retheme = mkOption {
+      type = types.nullOr types.path;
+      default = null;
+      internal = true;
+      description = "Recolours an app's stylix theme to the live accent: `retheme zed|vscode` with the t3os/theme/changed data on stdin.";
+    };
+
     quickshell = {
       enable = mkEnableOption "t3-desktop quickshell bar and lockscreen";
 

@@ -41,6 +41,8 @@ Item {
                 names.add(name);
         for (const name of names) {
             const m = metaOf(name);
+            if (m?.bar === false)
+                continue;
             const st = states[name] ?? "offline";
             agents.push({
                 kind: "agent",

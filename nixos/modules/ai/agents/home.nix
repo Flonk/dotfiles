@@ -148,7 +148,7 @@ let
   registry = pkgs.writeText "t3-agents.json" (
     builtins.toJSON (
       lib.mapAttrs (name: a: {
-        inherit (a) model mode description subagents;
+        inherit (a) model mode description subagents staleAfter;
         bus = bus name;
         cwd = cwdOf name a;
         full = !restricted a;
@@ -158,7 +158,7 @@ let
   );
   meta = lib.mapAttrs (name: a: {
     inherit name installation;
-    inherit (a) model mode description icon;
+    inherit (a) model mode description icon bar;
     full = !restricted a;
   }) agents;
   metaJson = builtins.toJSON meta;

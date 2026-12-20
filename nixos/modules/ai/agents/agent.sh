@@ -29,9 +29,11 @@ export T3_AGENT T3_AGENT_MODEL T3_AGENT_ALLOW
 T3_AGENT=$(jq -r '.bus' <<<"$def")
 T3_AGENT_MODEL=$(jq -r '.model' <<<"$def")
 T3_AGENT_ALLOW=$(jq -r '.subagents | join(" ")' <<<"$def")
+stale=$(jq -r '.staleAfter // empty' <<<"$def")
 
 session() {
-  if [ -s "$state/session" ]; then
+  if [ -s "$state/session" ] && { [ -z "$stale" ] || [ $(($(date +%s) - $(stat -c %Y "$state/session"))) -lt $((stale * 60)) ]; }; then
+    touch "$state/session"
     printf '%s\n' --resume "$(cat "$state/session")"
   else
     local id

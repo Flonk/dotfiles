@@ -85,3 +85,4 @@ TOML
   fi
 fi
 
+t3cron emit t3os/theme/changed --source t3os-accent --data "{\"accent\":\"$hex\"}" >/dev/null 2>&1 || true

@@ -197,6 +197,22 @@ in
           Install.WantedBy = [ "default.target" ];
         };
       }
+      (lib.mapAttrs' (
+        name: l:
+        lib.nameValuePair "t3bus-on-${name}" {
+          Unit.Description = "Run ${name} for every ${l.topic} message";
+          Service = {
+            ExecStart = pkgs.writeShellScript "t3bus-on-${name}" ''
+              ${pkgs.mosquitto}/bin/mosquitto_sub -h 127.0.0.1 -R -t ${lib.escapeShellArg l.topic} -F '%t %p' | while IFS=' ' read -r topic payload; do
+                ${pkgs.jq}/bin/jq -c '.data // {}' <<<"$payload" 2>/dev/null | ${l.script} "$topic" || true
+              done
+            '';
+            Restart = "always";
+            RestartSec = "5s";
+          };
+          Install.WantedBy = [ "default.target" ];
+        }
+      ) config.t3os.bus.listeners)
       (lib.mkIf cfg.ui {
         t3bus-notify-bridge = {
           Unit = {

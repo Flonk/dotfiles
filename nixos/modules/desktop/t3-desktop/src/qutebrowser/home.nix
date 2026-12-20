@@ -100,6 +100,7 @@ in
           return QRect(QPoint(opt.rect.left() - int(s.width() * _GX_TUCK), text_rect.center().y() + 1 - s.height() // 2), s)
 
       def _gx_tab_layout(self, opt):
+          _gx_hook_focus()
           lay = _gx_tw.TabBarStyle._gx_base_layout(self, opt)
           if lay.icon.isValid():
               lay.text.setLeft(lay.icon.right() + 1 + _gx_tw.TabBarStyle.ICON_PADDING)
@@ -218,6 +219,24 @@ in
           getattr(c.colors.tabs.pinned, _side).fg = _a
           getattr(c.colors.tabs.pinned.selected, _side).bg = _a
           getattr(c.colors.tabs.pinned.selected, _side).fg = _ink
+      def _gx_on_state(state):
+          from qutebrowser.config import config as _gx_cfg
+          active = state == Qt.ApplicationState.ApplicationActive
+          a = _gx_tw.TabBarStyle._gx_accent
+          for key in ("selected", "pinned.selected"):
+              for side in ("odd", "even"):
+                  _gx_cfg.instance.set_obj(f"colors.tabs.{key}.{side}.bg", a if active else "${ink}", save_yaml=False)
+                  _gx_cfg.instance.set_obj(f"colors.tabs.{key}.{side}.fg", "${ink}" if active else a, save_yaml=False)
+
+      def _gx_hook_focus():
+          from qutebrowser.qt.gui import QGuiApplication
+          app = QGuiApplication.instance()
+          if app is None or getattr(app, "_gx_focus_hooked", False):
+              return
+          app._gx_focus_hooked = True
+          app.applicationStateChanged.connect(_gx_on_state)
+          _gx_on_state(app.applicationState())
+
       c.colors.tabs.indicator.start = _a
       c.colors.tabs.indicator.stop = _a
       c.colors.statusbar.insert.bg = _a

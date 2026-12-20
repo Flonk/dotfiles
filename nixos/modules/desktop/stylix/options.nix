@@ -39,4 +39,12 @@ in
       description = "Base font size in pixels for apps that use pixel-based sizing (e.g. Zed, VSCode)";
     };
   };
+
+  config.t3os.bus.messages."t3os/theme/changed" = {
+    summary = "The live theme changed; apps re-theme themselves from it.";
+    data.accent = "string";
+    text = "Accent set to {accent}.";
+    icon = "󰏘";
+    examples = [ { data.accent = "#c8be8b"; } ];
+  };
 }

@@ -377,7 +377,50 @@ in
         usage = "Runs home-manager switch for ${config.t3os.whoami.installation}, then nixos-rebuild switch for ${config.t3os.whoami.host}.";
       }
       {
-        command = [ "keys" ];
+        command = [ "shutdown" ];
+        title = "Power off";
+        script = pkgs.writeShellScript "t3os-shutdown" "exec systemctl poweroff";
+        usage = "Shuts the machine down.";
+      }
+      {
+        command = [ "reboot" ];
+        title = "Reboot";
+        script = pkgs.writeShellScript "t3os-reboot" "exec systemctl reboot";
+        usage = "Restarts the machine.";
+      }
+      {
+        command = [ "suspend" ];
+        title = "Suspend";
+        script = pkgs.writeShellScript "t3os-suspend" "exec systemctl suspend";
+        usage = "Suspends to RAM.";
+      }
+      {
+        command = [ "lock" ];
+        title = "Lock the screen";
+        script = pkgs.writeShellScript "t3os-lock" (
+          if config.programs ? t3-desktop && config.programs.t3-desktop.quickshell.enable then
+            "exec ${config.programs.t3-desktop.quickshell.lockCommand}"
+          else
+            "exec loginctl lock-session"
+        );
+        usage = "Shows the lockscreen.";
+      }
+      {
+        command = [ "logout" ];
+        title = "Log out";
+        script = pkgs.writeShellScript "t3os-logout" ''
+          if [ -n "''${HYPRLAND_INSTANCE_SIGNATURE:-}" ]; then
+            exec hyprctl dispatch 'hl.dsp.exit()'
+          fi
+          exec loginctl terminate-session "''${XDG_SESSION_ID:-self}"
+        '';
+        usage = "Ends the Hyprland session and returns to the greeter.";
+      }
+      {
+        command = [
+          "info"
+          "keys"
+        ];
         title = "Show SSH public keys";
         script = pkgs.writeShellScript "keys.sh" ''
           set -euo pipefail
@@ -425,7 +468,31 @@ in
       fpath=(~/.t3os/completions $fpath)
     '';
 
-    home.packages = [ t3osBin ];
+    home.packages = [
+      t3osBin
+    ]
+    ++ lib.mapAttrsToList pkgs.writeShellScriptBin config.t3os.cli.aliases;
+
+    t3os.cli.aliases = {
+      chat = ''exec t3os agent attach "''${1:-t3os}"'';
+      help = "exec t3os agent attach t3os";
+    };
+
+    t3os.agents.t3os = {
+      model = "opus";
+      description = "manages this T3 OS machine";
+      icon = "T3OS";
+      staleAfter = 5;
+      cwd = "${config.home.homeDirectory}/repos/personal/dotfiles";
+      prompt = lib.concatStringsSep "\n" (
+        [
+          "You are t3os, the system manager of Flo's T3 OS machine ${config.t3os.whoami.installation}. Flo talks to you to get things done on this computer: settings, devices, the desktop, the event bus, agents, rebuilds and the NixOS config itself. You have full access."
+          "Prefer the t3os CLI over raw tools: `t3os <command> [args]` runs a command, `t3os --help` lists them, `t3os bus messages`, `t3os bus watch` and `t3os bus emit` work the event bus. The system configuration is the flake in ~/repos/personal/dotfiles/nixos (your working directory is the repo); follow its CLAUDE.md files, and apply config changes with `t3os rebuild`."
+          "The t3os commands on this machine:"
+        ]
+        ++ map (s: "- t3os ${lib.concatStringsSep " " s.command}: ${s.title}") config.t3os.cli.scripts
+      );
+    };
     t3os.cli.devPackage = mkBin "\"$T3OS_TUI\"";
   };
 }

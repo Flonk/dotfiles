@@ -26,8 +26,9 @@ in
   config = lib.mkIf cfg.enable {
     programs.t3-desktop.twitch.enable = true;
 
-    t3os.agents.twitch-mod = {
+    t3os.agents.twitch = {
       model = "sonnet";
+      bar = false;
       description = "moderates Twitch chat for Flo";
       icon = "TWTCH";
       commands = [ "t3os twitch" ];
@@ -87,7 +88,7 @@ in
           {
             command = [ "claude" ];
             title = "Ask the chat-mod agent";
-            usage = "Hands the message (plus chat lines on stdin as untrusted context) to a dedicated Sonnet session that can only run `t3os twitch` commands; it is the twitch-mod agent of `t3os agent` (attach to it with `t3os agent attach twitch-mod`), `claude reset` starts over.";
+            usage = "Hands the message (plus chat lines on stdin as untrusted context) to a dedicated Sonnet session that can only run `t3os twitch` commands; it is the twitch agent of `t3os agent` (attach to it with `chat twitch`), `claude reset` starts over.";
           }
           {
             command = [ "say" ];

@@ -6,7 +6,15 @@
   ...
 }:
 {
-  config = lib.mkIf config.t3os.module.development."zed-editor".enable {
+  config = lib.mkMerge [
+    (lib.mkIf (config.t3os.module.development."zed-editor".enable && config.programs ? t3-desktop && config.programs.t3-desktop.retheme != null) {
+      programs.zed-editor.userSettings.theme = lib.mkForce "T3OS";
+      t3os.bus.listeners.zed-theme = {
+        topic = "t3os/theme/changed";
+        script = "${config.programs.t3-desktop.retheme} zed";
+      };
+    })
+    (lib.mkIf config.t3os.module.development."zed-editor".enable {
     home.packages = with pkgs; [
       nil
       nixd
@@ -163,5 +171,6 @@
         };
       };
     };
-  };
+  })
+  ];
 }

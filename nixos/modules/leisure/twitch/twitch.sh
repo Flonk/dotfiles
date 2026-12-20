@@ -265,9 +265,9 @@ claude)
   msg="${rest[*]}"
   [ -n "$msg" ] || usage
   if [ "$msg" = reset ]; then
-    exec t3os agent reset twitch-mod
+    exec t3os agent reset twitch
   fi
-  exec t3os agent ask twitch-mod "Channel #$(me | jq -r .login). $msg"
+  exec t3os agent ask twitch "Channel #$(me | jq -r .login). $msg"
   ;;
 
 chat)

@@ -97,6 +97,25 @@ in
     );
   };
 
+  options.t3os.bus.listeners = mkOption {
+    default = { };
+    description = "Scripts run for every message on a topic, each as its own user service. The script gets the topic as $1 and the message's data as JSON on stdin; retained copies are skipped.";
+    type = types.attrsOf (
+      types.submodule {
+        options = {
+          topic = mkOption {
+            type = types.str;
+            description = "MQTT topic filter, + and # allowed.";
+          };
+          script = mkOption {
+            type = types.str;
+            description = "Command to run, e.g. a store path to a script.";
+          };
+        };
+      }
+    );
+  };
+
   options.t3os.module.core.eventbus = {
     enable = mkOption {
       type = types.bool;
