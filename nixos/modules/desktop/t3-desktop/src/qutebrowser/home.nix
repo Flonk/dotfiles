@@ -50,7 +50,9 @@ in
       def _gx_label(font):
           font = QFont(font)
           font.setCapitalization(QFont.Capitalization.AllUppercase)
-          font.setLetterSpacing(QFont.SpacingType.AbsoluteSpacing, ${toString g.label.tracking})
+          font.setLetterSpacing(QFont.SpacingType.AbsoluteSpacing, 1.0)
+          font.setHintingPreference(QFont.HintingPreference.PreferFullHinting)
+          font.setStyleStrategy(QFont.StyleStrategy.NoAntialias)
           return font
 
       if not hasattr(_gx_tw.TabBarStyle, "_gx_base_draw"):
@@ -104,6 +106,7 @@ in
           lay = _gx_tw.TabBarStyle._gx_base_layout(self, opt)
           if lay.icon.isValid():
               lay.text.setLeft(lay.icon.right() + 1 + _gx_tw.TabBarStyle.ICON_PADDING)
+          lay.text.translate(0, -1)
           return lay
 
       def _gx_dither(icon, grid, inks):
@@ -352,6 +355,8 @@ in
           type(self)._gx_base_init(self, *args, **kwargs)
           _gx_attach(self)
           _gx_watch()
+          if getattr(QApplication.instance(), "_gx_hypr_events", None) is None:
+              _gx_listen()
 
       if not hasattr(_gx_mw.MainWindow, "_gx_base_init"):
           _gx_mw.MainWindow._gx_base_init = _gx_mw.MainWindow.__init__
@@ -497,8 +502,8 @@ in
     programs.qutebrowser.settings = {
       fonts = {
         default_size = lib.mkForce "${toString g.label.size}px";
-        tabs.selected = "default_size default_family";
-        tabs.unselected = "default_size default_family";
+        tabs.selected = "11px Departure Mono";
+        tabs.unselected = "11px Departure Mono";
         statusbar = "bold default_size default_family";
         hints = "bold default_size default_family";
         completion.category = "bold default_size default_family";
